@@ -1,0 +1,258 @@
+# User Guide: OwnerIT Telegram Broadcast
+
+*For the person sending the messages. No technical knowledge needed.*
+
+The app sends **one message to all of your open Telegram chats** (or just the
+ones you pick), one person at a time, from your own Telegram account. You don't
+need a channel. People see the message coming from you, in the chat they
+already have with you.
+
+Everyday use is five steps: **open the app → type → choose who → Preview → Send.**
+
+> Pictures in this guide come from the app's **demo mode** (fake names, nothing
+> is sent). Your screen will show your own chats.
+
+---
+
+## ⚠ Read this first: keeping your Telegram account safe
+
+Telegram can restrict an account that sends the same message to lots of people,
+just like it took your channels down. Two things trigger it most:
+
+- **Many people tapping "Report spam"** on your message.
+- **Sending too fast** (lots of messages in a short time).
+
+**This app can't make that risk zero.** It lowers the risk like this:
+
+1. **It goes one person at a time, with pauses.** It waits 12 to 35 seconds
+    between messages, takes a 4 to 8 minute break every 25, and stops for the day
+    after **250**. About 250 messages take **2½ hours**, and that's on purpose.
+    Leave the app open and do something else. Anything left over continues
+    **automatically the next day** while the app is open.
+2. **It greets each person by name** (`{first_name}`) so messages aren't all
+    identical.
+3. **It adds "Reply STOP to unsubscribe."** Anyone who replies **STOP** is
+    removed automatically and never messaged again. That's much better than them
+    tapping "Report spam".
+4. **It stops if Telegram warns us.** If Telegram says the account is sending too
+    much, the app stops everything for 24 hours. Don't try to get around this.
+5. **You see a preview first.** Nothing is sent until you check it and click Send.
+
+**Tips that help the most:**
+- Send to everyone only for things people actually want: a real sale, real news.
+  Don't blast everyone every day.
+- For follow-ups, use the **"They haven't replied in…"** filter (Step 3) so you
+  only message the people you mean to.
+- **Back up your network every week** (Step 6). If anything happens to your
+  Telegram account, you still have everyone's details.
+
+---
+
+## Step 1: Open the app and log in (first time only)
+
+1. Double-click **OwnerIT Telegram Broadcast** on your desktop.
+2. Type the two "app keys" (**api_id** and **api_hash**). Whoever set up the app
+    for you will give you these, or see *TELEGRAM_API_SETUP.md*. Click **Next**.
+
+    ![Login: app keys](img/01_login_keys.png)
+
+3. Type **your phone number** with the country code (e.g. `+1 425 555 0100`) and
+    click **Send me a code**.
+
+    ![Login: phone](img/02_login_phone.png)
+
+4. Open Telegram on your phone. You'll get a message from **Telegram** with a
+    code. Type it in and click **Log in**.
+
+    ![Login: code](img/03_login_code.png)
+
+5. If you set a **two-step verification password** in Telegram, the app asks for
+    it next.
+
+*You only do this once. Next time the app opens already logged in.*
+
+> 🔒 Never give the login code to anyone, including someone claiming to be from
+> Telegram or Owner IT.
+
+After you log in, the app loads your chats. The first time can take a minute or
+two if you have hundreds. It lists **one-to-one chats with people only**: no
+groups, channels, bots, or deleted accounts.
+
+---
+
+## Step 2: Send a message to everyone (the everyday part)
+
+1. Click the **✉ Send announcement** tab.
+2. **Type your message** on the left.
+    - Click **+ First name** to greet each person by name.
+    - Click **📎 Add photo / video / file** to attach something (optional).
+    - Leave **"Reply STOP to unsubscribe"** ticked.
+3. On the right, **Show:** is set to **Everyone in my chats**, and everyone is
+    already ticked. Untick anyone you want to skip. People who opted out are shown
+    in grey and **left out automatically**.
+4. Click **Preview & Send…**
+
+![Send tab](img/04_send_tab.png)
+
+5. The preview shows **exactly what people will see**, how many will get it,
+    who is left out, and how long it will take. If anything looks wrong, click
+    **Back to edit**.
+
+    ![Preview](img/05_preview.png)
+
+6. Tick **"I checked the message and the number of people. Send it."** and
+    click **Send**.
+
+That's it.
+
+---
+
+## Step 3: Follow up with people who went quiet
+
+Use this when a conversation went stale and you want to check in.
+
+1. On the **✉ Send announcement** tab, change **Show:** to one of these:
+    - **They haven't replied in…**: they haven't messaged you in that many
+     days (or never have).
+    - **No messages either way in…**: nobody has written in that chat for
+     that many days.
+    - **I haven't messaged them in…**: you haven't written to them in that
+     many days.
+2. Pick the number of days: **7, 14, 30, 60 or 90**, or type your own number.
+3. The list now shows just those people, all ticked. Each line shows
+    **last reply** (when they last wrote to you) and **last message** (either way).
+4. Type your follow-up, then **Preview & Send…** like in Step 2.
+
+![Stale follow-up filter](img/04b_send_stale_filter.png)
+
+Other **Show:** option: **Only people who said YES** (see Step 7, optional).
+
+---
+
+## Step 4: Watch it send (or don't)
+
+A small window shows who got the message ✅ and who didn't ❌.
+
+![Sending progress](img/06_progress.png)
+
+- **⏸ Pause / ▶ Resume**: take a break at any time.
+- **✖ Cancel**: stop. People not reached yet won't get it.
+- **Hide (keeps sending)**: close the window; sending continues. Leave the app open.
+- The countdown between messages is normal. It's what keeps your account safe.
+
+If you close the whole app while it's sending, it **pauses**. Next time, go to
+**History → Resume**. Nobody gets the message twice.
+
+**Common "not delivered" reasons:** the person blocked you, deleted their
+account, or their privacy settings block messages. There's nothing to fix.
+
+---
+
+## Step 5: Your people list
+
+The **👥 People** tab shows everyone, with **Last reply from them**, **Last
+message**, and a status:
+
+- **Open chat**: you have a chat with them, so they can get your messages
+- **Opted out**: replied STOP (or you opted them out), never messaged again
+- **Said YES**: optional, see Step 7
+
+![People tab](img/08_people_tab.png)
+
+Click a column title to sort, for example by **Last reply from them**.
+
+Buttons:
+
+- **🔄 Refresh from Telegram**: load new chats, update the "last reply" times,
+  and pick up STOP replies.
+- **Opt out**: someone asked you to stop.
+- **Edit details…**: add their **email** or **other contact** (WhatsApp, Signal,
+  Instagram). That's your backup if Telegram ever restricts you.
+- **Import CSV / Export CSV**: open your list in Excel or Google Sheets.
+
+---
+
+## Step 6: Back up your network (every week)
+
+Click **💾 Backup my network** (top right). Pick a folder, ideally a USB
+stick, OneDrive, or Google Drive, or email the file to yourself.
+
+The file has everyone's name, **Telegram @username**, Telegram ID, phone (if
+Telegram shares it), any email or other contact you added, and who opted out.
+If your Telegram account is ever restricted or lost, you still have your network.
+
+A yellow reminder appears if you haven't backed up in 7 days.
+
+---
+
+## Step 7 (optional): Ask people if they want your updates
+
+You **don't need this to send**. It's an extra that helps:
+
+- People who said YES almost never tap "Report spam".
+- You can choose **Show: Only people who said YES** for your most important messages.
+
+How:
+
+1. Click the **🙋 Ask for permission** tab.
+2. Edit the question if you like (it must mention **YES** and **STOP**).
+3. Tick who to ask, then **Preview & Start asking…**
+
+![Ask for permission tab](img/07_ask_tab.png)
+
+**What happens next:**
+
+- The app asks about **30 people a day**, slowly, and each person only once.
+- A **YES** reply marks them "Said YES". **STOP** or **no** opts them out.
+- You can also mark someone yourself: People tab → **Mark as said YES…** (write
+  a short note about how they told you).
+
+  ![Mark as said YES](img/09_mark_subscribed.png)
+
+---
+
+## History
+
+The **🕘 History** tab lists everything you've sent: when, what, and how many
+got it. Double-click a line to see each person's result. **Send again (copy
+text)** puts an old message back in the editor.
+
+![History tab](img/10_history_tab.png)
+
+## Saved groups
+
+On the Send tab, tick some people and click **Save as group** (e.g. "VIP
+customers"). Next time, pick the group from the drop-down to select them again.
+People who opted out are left out automatically.
+
+---
+
+## If something goes wrong
+
+| You see | What it means / what to do |
+|---|---|
+| Red banner: *"Telegram limited this account…"* | Telegram thinks you sent too much. Sending is stopped for 24 h. In Telegram, message **@SpamBot** to check. Send to fewer people, less often, next time. |
+| *"Telegram asked us to wait…"* | Normal slow-down. The app waits by itself, or pauses if the wait is long. Resume later from History. |
+| *"Daily limit reached… continues tomorrow"* | Working as designed. Leave the app open tomorrow. |
+| Someone isn't in the list | They have no open chat with you, they opted out, or the **Show:** filter hides them. Try **Show: Everyone in my chats** and **🔄 Refresh from Telegram**. |
+| *"Can't connect"* | Check your internet, then **Settings → Log in again**. |
+| Login code doesn't arrive | Look in the Telegram app (not SMS) for a message from "Telegram". Wait a few minutes before trying again. |
+| Anything else | **Help → Open log folder** and send the newest `app.log` to Owner IT. (It never contains your codes or passwords.) |
+
+## Settings (usually leave alone)
+
+The **⚙ Settings** tab has the speed limits, the unsubscribe line, the short
+automatic replies sent when someone says YES or STOP, and an optional switch
+**"Only send announcements to people who said YES"** (off by default). Making
+the app faster than the defaults increases the risk to your account; the app
+will warn you. **Restore safe defaults** puts everything back.
+
+![Settings](img/11_settings_tab.png)
+
+**Log out of Telegram** removes this computer's access. Your lists and history stay.
+
+## Try it without sending anything
+
+Start the app from the **Demo (practice, sends nothing)** shortcut in the Start
+menu (or run `TelegramBroadcast.exe --demo`) to practice with fake contacts.
+Nothing is sent to Telegram in demo mode.
