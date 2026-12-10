@@ -1,0 +1,4 @@
+# Runtime dependencies (versions tested on 2026-11-27)
+Telethon==1.46.0
+keyring==25.7.0
+PySide6-Essentials==6.12.0
