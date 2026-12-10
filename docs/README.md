@@ -1,0 +1,106 @@
+# OwnerIT Telegram Broadcast
+
+A simple Windows app for sending **one message to everyone you already have an
+open Telegram chat with**, one person at a time, from your own Telegram account.
+No channel needed. Built by Owner IT (itfortheowner.com) for a client whose
+channels kept getting taken down.
+
+**Workflow:** open the app → type a message → choose who (everyone, or a "gone
+quiet" filter) → **Preview** → **Send**.
+
+![Send tab](img/04_send_tab.png)
+
+## What it does
+
+* **Default recipients = every open 1:1 chat with a real person** (no groups,
+  channels, bots, yourself, deleted accounts or the Telegram service account),
+  all ticked. Consent is **not** required to send.
+* **Stale-conversation filters:** *They haven't replied in N days*, *No messages
+  either way in N days*, *I haven't messaged them in N days* (N = 7/14/30/60/90 or
+  custom), plus *Only people who said YES*. Each person shows "last reply" and
+  "last message" age.
+* **Text, photos, videos, files**, with `{first_name}` personalization and an
+  automatic "Reply STOP to unsubscribe." line (on by default).
+* **Preview → confirm → one Send button** (confirmation enforced in code). Live
+  progress with delivered/failed lists, **pause, resume, cancel**.
+* **Opt-outs:** STOP/UNSUBSCRIBE replies opt people out automatically (live, plus
+  a catch-up scan on refresh). Opted-out people are always left out and shown
+  greyed out in the list and in the preview.
+* **Account protection:** 12 to 35 s random gaps, a 4 to 8 min break every 25,
+  **250/day cap** (continues next day), FloodWait honored, hard 24 h stop on
+  `PEER_FLOOD`. No account rotation, no device spoofing, no limit evasion.
+* **No duplicates:** nobody is queued twice in a broadcast, resumes never resend,
+  and the same content isn't resent to someone within 7 days.
+* **Optional extras:** one-time "Ask for permission" (reply YES/STOP), a "said
+  YES" list and an off-by-default "only people who said YES" switch, saved
+  groups, message history, **Backup my network** CSV export/import.
+* **Security:** official API (api_id/api_hash), login with phone + code + 2FA;
+  the session and api_hash live in Windows Credential Manager. SQLite data and
+  rotating logs live in `%APPDATA%`, and the logs never contain secrets.
+* **Demo mode** (`--demo`) with fake contacts for training. Sends nothing and
+  never loads the Telegram library.
+
+> **Risk, stated plainly:** sending the same message to many open chats can
+> still get a Telegram account limited, especially if people tap "Report spam".
+> The pacing, STOP line, opt-outs and preview reduce that risk; they can't remove
+> it. See [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Documents
+
+| Doc | For |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Bot API vs client API, consent and anti-spam reasoning, design |
+| [INSTALL.md](INSTALL.md) | Installing / running / where data lives |
+| [TELEGRAM_API_SETUP.md](TELEGRAM_API_SETUP.md) | Getting api_id / api_hash from my.telegram.org |
+| [USER_GUIDE.md](USER_GUIDE.md) | Step-by-step guide for the (non-technical) client |
+| [BUILD_WINDOWS_EXE.md](BUILD_WINDOWS_EXE.md) | PyInstaller + Inno Setup build |
+
+## Project layout
+
+```
+telegram-broadcast/
+  run_app.py                 PyInstaller entry
+  build_windows.bat          one-click Windows build (tests → exe → installer)
+  requirements.txt           runtime deps (Telethon, keyring, PySide6-Essentials)
+  requirements-dev.txt       + pytest, pyinstaller
+  tgbroadcast/
+    app.py                   entry point (--demo, --smoke-test, --self-check)
+    storage.py               SQLite: contacts, consent_log, groups, broadcasts, deliveries, settings
+    sender.py                BroadcastRunner: queue, throttle, pause/resume/cancel, FloodWait/PEER_FLOOD
+    throttle.py              jitter, rests, daily caps, time estimates
+    telegram_service.py      Telethon login/dialogs/send/STOP-YES listener, error mapping
+    consent.py, keywords.py  reply → opt-in/opt-out rules
+    filters.py               stale-conversation filters + age labels
+    csv_io.py                export/import/backup
+    secrets_store.py         keyring (Windows Credential Manager) wrapper
+    demo_service.py          offline fake Telegram for demo + tests
+    paths.py, logging_setup.py
+    gui/                     PySide6 main window + dialogs
+  tests/                     pytest suite (storage, filters, dedupe, opt-out, throttle, sender, Telethon mocks, demo, headless GUI)
+  packaging/                 PyInstaller spec, version info, Inno Setup script
+  tools/make_screenshots.py  regenerates docs/img from demo mode
+  assets/                    icon
+```
+
+## Developer quick start
+
+```bash
+python -m venv venv && venv/bin/pip install -r requirements-dev.txt   # Windows: venv\Scripts\...
+QT_QPA_PLATFORM=offscreen venv/bin/python -m pytest -q
+venv/bin/python -m tgbroadcast --demo
+```
+
+## Known limits
+
+* The app must be open to send and to catch STOP/YES replies live. Replies that
+  arrive while it's closed are caught at the next refresh, but only if that
+  reply is still the **latest message** in the chat.
+* "Last reply from them" for chats where *your* message is the latest needs one
+  lookup per changed chat on refresh. If Telegram asks to slow down, the rest of
+  those lookups are skipped until the next refresh (those chats keep their old
+  value or show "never").
+* Only 1:1 chats with real users are listed (no groups, channels, or bots).
+* Telegram's anti-spam rules aren't public. No setting can guarantee an account
+  will never be limited, especially if recipients press "Report spam".
+* For lists in the many hundreds or thousands, or if the account gets flagged,
+  add an opt-in **bot** (see ARCHITECTURE.md, "Upgrade path").
