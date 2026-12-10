@@ -1,0 +1,92 @@
+"""Conservative pacing: random gaps, periodic long rests, daily caps."""
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass, field
+from typing import Optional
+
+from .storage import KIND_ANNOUNCEMENT, Storage
+
+
+@dataclass
+class ThrottlePolicy:
+    min_delay: float = 20.0
+    max_delay: float = 60.0
+    rest_every: int = 25          # after this many sends, take a long rest
+    rest_min: float = 300.0
+    rest_max: float = 900.0
+    daily_cap: int = 150
+    max_auto_floodwait: int = 900  # wait automatically for FloodWait up to this, else pause
+
+    def __post_init__(self):
+        self.min_delay = max(1.0, float(self.min_delay))
+        self.max_delay = max(self.min_delay, float(self.max_delay))
+        self.rest_every = max(0, int(self.rest_every))
+        self.rest_min = max(0.0, float(self.rest_min))
+        self.rest_max = max(self.rest_min, float(self.rest_max))
+        self.daily_cap = max(1, int(self.daily_cap))
+
+    @classmethod
+    def from_settings(cls, storage: Storage, kind: str) -> "ThrottlePolicy":
+        p = "announce" if kind == KIND_ANNOUNCEMENT else "invite"
+        return cls(
+            min_delay=storage.get_int(f"{p}_min_delay"),
+            max_delay=storage.get_int(f"{p}_max_delay"),
+            rest_every=storage.get_int(f"{p}_rest_every"),
+            rest_min=storage.get_int(f"{p}_rest_min"),
+            rest_max=storage.get_int(f"{p}_rest_max"),
+            daily_cap=storage.get_int(f"{p}_daily_cap"),
+            max_auto_floodwait=storage.get_int("max_auto_floodwait"),
+        )
+
+
+@dataclass
+class Throttle:
+    policy: ThrottlePolicy
+    rng: random.Random = field(default_factory=random.Random)
+    sent_in_run: int = 0
+
+    def delay_after_send(self) -> float:
+        """Seconds to wait after a successful send (gap, or a long rest every N sends)."""
+        self.sent_in_run += 1
+        p = self.policy
+        if p.rest_every and self.sent_in_run % p.rest_every == 0:
+            return self.rng.uniform(p.rest_min, p.rest_max)
+        return self.rng.uniform(p.min_delay, p.max_delay)
+
+    def remaining_today(self, sent_today: int) -> int:
+        return max(0, self.policy.daily_cap - sent_today)
+
+    def estimate_seconds(self, n: int) -> float:
+        """Rough average duration for n sends (ignores daily cap)."""
+        if n <= 0:
+            return 0.0
+        p = self.policy
+        avg_gap = (p.min_delay + p.max_delay) / 2
+        rests = (n - 1) // p.rest_every if p.rest_every else 0
+        avg_rest = (p.rest_min + p.rest_max) / 2
+        return (n - 1 - rests) * avg_gap + rests * avg_rest
+
+    def estimate_days(self, n: int, sent_today: int = 0) -> int:
+        """How many calendar days (including today) n sends need under the daily cap."""
+        if n <= 0:
+            return 0
+        first = self.remaining_today(sent_today)
+        if n <= first:
+            return 1
+        rest = n - first
+        cap = self.policy.daily_cap
+        return 1 + (rest + cap - 1) // cap
+
+
+def human_duration(seconds: Optional[float]) -> str:
+    if seconds is None:
+        return "?"
+    s = int(seconds)
+    if s < 60:
+        return f"{s}s"
+    m, s = divmod(s, 60)
+    if m < 60:
+        return f"{m} min"
+    h, m = divmod(m, 60)
+    return f"{h} h {m} min"
