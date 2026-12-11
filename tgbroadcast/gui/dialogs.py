@@ -225,7 +225,8 @@ class PreviewDialog(QDialog):
         lay.addWidget(head)
 
         bubble = QTextBrowser()
-        body = html.escape(render(text, sample) if sample else text).replace("\n", "<br>")
+        from ..formatting import to_display_html
+        body = to_display_html(render(text, sample) if sample else text)
         bubble.setHtml(f"<div style='background:#effdde;padding:10px;border-radius:8px;font-size:11pt'>{body}</div>")
         if attachment:
             if att_kind == "image":
@@ -356,7 +357,8 @@ class DetailsDialog(QDialog):
         lay.addWidget(QLabel(f"<b>{local_time(broadcast['created_at'])}</b> · "
                              f"{BROADCAST_LABELS.get(broadcast['status'], broadcast['status'])} · "
                              f"{html.escape(broadcast.get('status_detail') or '')}"))
-        txt = QPlainTextEdit(broadcast["text"]); txt.setReadOnly(True); txt.setMaximumHeight(110)
+        from .editor import MessageEditor
+        txt = MessageEditor(); txt.set_stored_text(broadcast["text"]); txt.setReadOnly(True); txt.setMaximumHeight(110)
         lay.addWidget(txt)
         if broadcast.get("attachment_path"):
             lay.addWidget(QLabel(f"📎 {html.escape(Path(broadcast['attachment_path']).name)}"))

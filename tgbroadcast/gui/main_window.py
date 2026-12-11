@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
                                QVBoxLayout, QWidget)
 
 from .. import APP_NAME, __version__
+from .. import formatting as fmt
 from ..csv_io import backup_network, export_csv, import_csv
 from ..filters import DAY_PRESETS, F_ALL, FILTERS, NEEDS_DAYS, age, apply_filter
 from ..paths import app_dir, attachments_dir, backups_dir, log_dir
@@ -29,6 +30,7 @@ from ..storage import (B_PAUSED, B_WAITING_CAP, DEFAULT_SETTINGS, KIND_ANNOUNCEM
 from ..throttle import Throttle, ThrottlePolicy, human_duration
 from .common import (BROADCAST_LABELS, STATUS_LABELS, Bridge, ask, attachment_kind, error_box, info_box,
                      local_time, run_async)
+from .editor import MessageEditor, editor_with_toolbar
 from .dialogs import ConsentDialog, ContactEditDialog, DetailsDialog, LoginDialog, PreviewDialog, ProgressWindow
 
 log = logging.getLogger("tgb.gui")
@@ -45,6 +47,20 @@ def open_folder(path: Path):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
     except Exception as e:
         log.warning("open folder failed: %s", e)
+
+
+def _strip_stored_suffix(stored: str, n: int) -> str:
+    """Remove the last n characters of visible text from formatted stored text (keeps formatting)."""
+    runs = fmt.stored_to_runs(stored)
+    out = []
+    total = sum(len(t) for t, _ in runs)
+    keep = max(0, total - n)
+    for text, styles in runs:
+        if keep <= 0:
+            break
+        out.append((text[:keep], styles))
+        keep -= len(text)
+    return fmt.runs_to_stored(out)
 
 
 class SortItem(QTableWidgetItem):
@@ -301,12 +317,15 @@ class MainWindow(QMainWindow):
         split = QSplitter(Qt.Horizontal)
 
         left = QGroupBox("1. Type your message"); ll = QVBoxLayout(left)
-        self.msg = QPlainTextEdit(); self.msg.setPlaceholderText("Type your announcement here…\n\n"
-                                                                  "Tip: {first_name} becomes each person's first name.")
+        self.msg = MessageEditor(); self.msg.setPlaceholderText("Type your announcement here…\n\n"
+                                                                 "Tip: {first_name} becomes each person's first name.\n"
+                                                                 "Tip: select text and click Bold, Italic, Underline or "
+                                                                 "Strikethrough.")
         self.msg.textChanged.connect(self._msg_changed)
-        ll.addWidget(self.msg, 1)
+        msg_box, self.fmt_bar = editor_with_toolbar(self.msg)
+        ll.addWidget(msg_box, 1)
         row = QHBoxLayout()
-        ins = QPushButton("+ First name"); ins.clicked.connect(lambda: self.msg.insertPlainText("{first_name}"))
+        ins = QPushButton("+ First name"); ins.clicked.connect(lambda: self.msg.insert_plain("{first_name}"))
         att = QPushButton("📎 Add photo / video / file"); att.clicked.connect(self._pick_attachment)
         self.att_lbl = QLabel(""); self.att_rm = QPushButton("Remove"); self.att_rm.clicked.connect(self._clear_attachment)
         self.att_rm.hide()
@@ -367,14 +386,18 @@ class MainWindow(QMainWindow):
         return w
 
     def _final_text(self) -> str:
-        text = self.msg.toPlainText().strip()
+        text = self._stored_message()
         if self.footer_chk.isChecked() and text:
             text += "\n\n" + self.storage.get_setting("footer_text")
         return text
 
+    def _stored_message(self) -> str:
+        """Message as stored/sent: plain text, or the formatted stored format (see formatting.py)."""
+        return self.msg.stored_text().strip()
+
     def _msg_changed(self):
         self.footer_chk.setText(f"Add \"{self.storage.get_setting('footer_text')}\" at the end (recommended)")
-        n = len(self._final_text())
+        n = fmt.visible_length(self._final_text())
         limit = 1024 if self.attachment else MAX_TEXT
         note = " (photo captions over 1024 characters are sent as a separate text)" if self.attachment else ""
         self.char_lbl.setText(f"{n} / {MAX_TEXT} characters{note}")
@@ -516,7 +539,7 @@ class MainWindow(QMainWindow):
         text = self._final_text()
         if not self.msg.toPlainText().strip() and not self.attachment:
             info_box(self, "Empty message", "Type a message (or add a photo/file) first."); return
-        if len(text) > MAX_TEXT:
+        if fmt.visible_length(text) > MAX_TEXT:
             error_box(self, "Too long", f"Telegram messages can be at most {MAX_TEXT} characters."); return
         ids = self.send_list.ordered_selection()
         if not ids:
@@ -631,13 +654,15 @@ class MainWindow(QMainWindow):
         lay.addWidget(why)
         split = QSplitter(Qt.Horizontal)
         left = QGroupBox("1. Your question (edit if you like)"); ll = QVBoxLayout(left)
-        self.invite_text = QPlainTextEdit(self.storage.get_setting("invite_template"))
-        ll.addWidget(self.invite_text, 1)
+        self.invite_text = MessageEditor()
+        self.invite_text.set_stored_text(self.storage.get_setting("invite_template"))
+        invite_box, self.invite_fmt_bar = editor_with_toolbar(self.invite_text)
+        ll.addWidget(invite_box, 1)
         tip = QLabel("Keep it short and personal. Must mention replying YES and STOP. {first_name} = their first name. "
                      "Shows only open chats you haven't asked before.")
         tip.setWordWrap(True); tip.setObjectName("hint"); ll.addWidget(tip)
         reset = QPushButton("Reset to default wording")
-        reset.clicked.connect(lambda: self.invite_text.setPlainText(DEFAULT_SETTINGS["invite_template"]))
+        reset.clicked.connect(lambda: self.invite_text.set_stored_text(DEFAULT_SETTINGS["invite_template"]))
         ll.addWidget(reset)
         split.addWidget(left)
         right = QGroupBox("2. Who to ask (people you haven't asked before)"); rl = QVBoxLayout(right)
@@ -670,11 +695,11 @@ class MainWindow(QMainWindow):
     def _preview_invites(self):
         if not self._preflight():
             return
-        text = self.invite_text.toPlainText().strip()
-        up = text.upper()
+        text = self.invite_text.stored_text().strip()
+        up = fmt.plain_text(text).upper()
         if "YES" not in up or "STOP" not in up:
             error_box(self, "Wording", "Your question must tell people to reply YES to join and STOP to opt out."); return
-        if len(text) > 1000:
+        if fmt.visible_length(text) > 1000:
             error_box(self, "Too long", "Keep the question short (under 1000 characters)."); return
         ids = self.ask_list.ordered_selection()
         if not ids:
@@ -909,7 +934,7 @@ class MainWindow(QMainWindow):
         self.hist.setRowCount(len(rows))
         for i, b in enumerate(rows):
             vals = [local_time(b["created_at"]), "Announcement" if b["kind"] == KIND_ANNOUNCEMENT else "Permission request",
-                    (b["text"].replace("\n", " ")[:90] + ("  📎" if b["attachment_path"] else "")),
+                    (fmt.plain_text(b["text"]).replace("\n", " ")[:90] + ("  📎" if b["attachment_path"] else "")),
                     BROADCAST_LABELS.get(b["status"], b["status"]), str(b["sent"]), str(b["failed"]),
                     str(b["skipped"]), str(b["pending"])]
             for j, v in enumerate(vals):
@@ -957,12 +982,15 @@ class MainWindow(QMainWindow):
         b = self.storage.get_broadcast(bid)
         text = b["text"]
         footer = "\n\n" + self.storage.get_setting("footer_text")
-        if text.endswith(footer):
+        if fmt.is_formatted(text):
+            if fmt.plain_text(text).endswith(footer):
+                text = _strip_stored_suffix(text, len(footer))
+        elif text.endswith(footer):
             text = text[: -len(footer)]
         if b["kind"] == KIND_INVITE:
-            self.invite_text.setPlainText(text); self.tabs.setCurrentIndex(1)
+            self.invite_text.set_stored_text(text); self.tabs.setCurrentIndex(1)
         else:
-            self.msg.setPlainText(text)
+            self.msg.set_stored_text(text)
             if b["attachment_path"] and Path(b["attachment_path"]).exists():
                 self.attachment = b["attachment_path"]
                 self.att_lbl.setText(f"{b['attachment_kind']}: {Path(self.attachment).name}"); self.att_rm.show()
