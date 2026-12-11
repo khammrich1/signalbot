@@ -52,7 +52,8 @@ class MessagingClient(Protocol):
 def render(text: str, contact: Contact) -> str:
     first = (contact.first_name or "").strip() or "there"
     full = contact.display_name if (contact.first_name or contact.last_name) else first
-    return (text or "").replace("{first_name}", first).replace("{name}", full)
+    from .formatting import render_stored
+    return render_stored(text or "", first, full)
 
 
 class BroadcastRunner:

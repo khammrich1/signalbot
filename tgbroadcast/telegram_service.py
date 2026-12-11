@@ -66,6 +66,23 @@ def _map_error(e: Exception) -> Exception:
     return e
 
 
+def _formatting_entities(text: str):
+    """Stored text -> (plain text, [Telethon entities] or None). Never raises for odd input."""
+    from . import formatting as fmt
+    if not fmt.is_formatted(text):
+        return text, None
+    from telethon import types
+    kinds = {"b": types.MessageEntityBold, "i": types.MessageEntityItalic,
+             "u": types.MessageEntityUnderline, "s": types.MessageEntityStrike}
+    try:
+        plain, spans = fmt.to_plain_and_spans(text)
+    except Exception:  # defensive: send the visible text rather than fail
+        log.exception("could not read message formatting; sending without formatting")
+        return fmt.plain_text(text), None
+    ents = [kinds[st](off, ln) for st, off, ln in spans if ln > 0]
+    return plain, (ents or None)
+
+
 class TelegramService:
     def __init__(self, storage: Storage, secrets: SecretStore, worker: Optional[AsyncWorker] = None):
         self.storage = storage
@@ -300,6 +317,10 @@ class TelegramService:
 
     async def send(self, contact: Contact, text: str, attachment_path: str = "",
                    attachment_kind: str = "") -> Optional[int]:
+        # Formatted messages carry a marker; turn them into plain text + Telegram formatting entities.
+        # Unformatted messages are sent exactly as typed, as before (parse_mode stays None).
+        text, entities = _formatting_entities(text)
+        fmt_kw = {"formatting_entities": entities} if entities else {}
         try:
             peer = await self._resolve(contact)
             if attachment_path:
@@ -309,12 +330,14 @@ class TelegramService:
                 elif attachment_kind == "file":
                     kwargs["force_document"] = True
                 if len(text) <= MAX_CAPTION:
-                    m = await self.client.send_file(peer, attachment_path, caption=text or None, **kwargs)
+                    m = await self.client.send_file(peer, attachment_path, caption=text or None,
+                                                   **({"formatting_entities": entities} if entities and text else {}),
+                                                   **kwargs)
                 else:
                     await self.client.send_file(peer, attachment_path, **kwargs)
-                    m = await self.client.send_message(peer, text, link_preview=True)
+                    m = await self.client.send_message(peer, text, link_preview=True, **fmt_kw)
             else:
-                m = await self.client.send_message(peer, text, link_preview=True)
+                m = await self.client.send_message(peer, text, link_preview=True, **fmt_kw)
             return getattr(m, "id", None)
         except (FloodWait, PeerFlood, AccountRestricted, RecipientError):
             raise

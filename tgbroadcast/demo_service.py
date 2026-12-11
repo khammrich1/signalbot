@@ -33,6 +33,7 @@ class DemoTelegramService:
         self.fail_rate = fail_rate
         self._cb: Optional[Callable[[str, str], None]] = None
         self.sent: list[tuple[int, str]] = []
+        self.sent_formatting: list[list] = []   # formatting spans per demo "send" (demo only)
 
     def submit(self, coro):
         return self.worker.submit(coro)
@@ -96,8 +97,13 @@ class DemoTelegramService:
 
     async def send(self, contact: Contact, text: str, attachment_path: str = "", attachment_kind: str = ""):
         await asyncio.sleep(0.05)
+        from . import formatting as fmt
+        spans = []
+        if fmt.is_formatted(text):   # same conversion as the real service, so the demo shows what would be sent
+            text, spans = fmt.to_plain_and_spans(text)
         if random.random() < self.fail_rate:
             raise RecipientError("Their privacy settings don't allow messages (demo)")
         self.sent.append((contact.id, text))
+        self.sent_formatting.append(spans)
         log.info("[DEMO] would send to %s: %r (+%s)", contact.display_name, text[:40], attachment_kind or "text")
         return len(self.sent)
