@@ -85,6 +85,10 @@ groups, channels, bots, or deleted accounts.
 1. Click the **✉ Send announcement** tab.
 2. **Type your message** on the left.
     - Click **+ First name** to greet each person by name.
+    - To make text **bold**, *italic*, underlined or ~~struck through~~: select the text, then click
+      **Bold**, **Italic**, **Underline** or **Strikethrough** above the message box (or press Ctrl+B,
+      Ctrl+I or Ctrl+U). Click the same button again to undo it. **Clear formatting** removes it.
+      The Preview shows the formatting exactly as people will see it.
     - Click **📎 Add photo / video / file** to attach something (optional).
     - Leave **"Reply STOP to unsubscribe"** ticked.
 3. On the right, **Show:** is set to **Everyone in my chats**, and everyone is

@@ -21,6 +21,9 @@ quiet" filter) → **Preview** → **Send**.
   "last message" age.
 * **Text, photos, videos, files**, with `{first_name}` personalization and an
   automatic "Reply STOP to unsubscribe." line (on by default).
+* **Formatting buttons** (Bold, Italic, Underline, Strikethrough, Clear formatting) on the
+  Send and Ask tabs, v1.1.1. Formatting is sent as Telegram formatting entities, never as
+  parsed HTML/Markdown, so `<`, `>`, `&`, `*`, `_` typed in a message are always literal.
 * **Preview → confirm → one Send button** (confirmation enforced in code). Live
   progress with delivered/failed lists, **pause, resume, cancel**.
 * **Opt-outs:** STOP/UNSUBSCRIBE replies opt people out automatically (live, plus
@@ -55,16 +58,6 @@ quiet" filter) → **Preview** → **Send**.
 | [USER_GUIDE.md](docs/USER_GUIDE.md) | Step-by-step guide for the (non-technical) client |
 | [BUILD_WINDOWS_EXE.md](docs/BUILD_WINDOWS_EXE.md) | PyInstaller + Inno Setup build |
 
-## Client packet (`packet/`)
-
-| File | What it is |
-|---|---|
-| [packet/OwnerIT-Telegram-Broadcast-Quote-DRAFT.pdf](packet/OwnerIT-Telegram-Broadcast-Quote-DRAFT.pdf) | Draft quote for the client (DRAFT, prices not confirmed) |
-| [packet/OwnerIT-Telegram-Broadcast-User-Guide.pdf](packet/OwnerIT-Telegram-Broadcast-User-Guide.pdf) | Full user guide for the client |
-| [packet/Demo-Guide.pdf](packet/Demo-Guide.pdf) | Kyle's script for demoing the app live |
-| [packet/Customer-Quick-Start.pdf](packet/Customer-Quick-Start.pdf) | Short setup and first-send instructions for the customer |
-| [packet/OwnerIT-Telegram-Broadcast-Build-Notes.pdf](packet/OwnerIT-Telegram-Broadcast-Build-Notes.pdf) | Kyle's internal build and handoff notes |
-
 ## Project layout
 
 ```
@@ -76,6 +69,7 @@ telegram-broadcast/
   tgbroadcast/
     app.py                   entry point (--demo, --smoke-test, --self-check)
     storage.py               SQLite: contacts, consent_log, groups, broadcasts, deliveries, settings
+    formatting.py            stored format for bold/italic/underline/strikethrough + entity spans
     sender.py                BroadcastRunner: queue, throttle, pause/resume/cancel, FloodWait/PEER_FLOOD
     throttle.py              jitter, rests, daily caps, time estimates
     telegram_service.py      Telethon login/dialogs/send/STOP-YES listener, error mapping
@@ -85,7 +79,7 @@ telegram-broadcast/
     secrets_store.py         keyring (Windows Credential Manager) wrapper
     demo_service.py          offline fake Telegram for demo + tests
     paths.py, logging_setup.py
-    gui/                     PySide6 main window + dialogs
+    gui/                     PySide6 main window + dialogs (editor.py = message box + formatting buttons)
   tests/                     pytest suite (storage, filters, dedupe, opt-out, throttle, sender, Telethon mocks, demo, headless GUI)
   packaging/                 PyInstaller spec, version info, Inno Setup script
   tools/make_screenshots.py  regenerates docs/img from demo mode
