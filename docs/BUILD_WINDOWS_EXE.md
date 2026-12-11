@@ -22,7 +22,7 @@ The script:
    `--self-check` (Telethon import OK, and **Windows Credential Manager** is
    available; the result is written to `%APPDATA%\OwnerIT Telegram Broadcast\self-check.txt`)
 5. if Inno Setup is installed, builds
-   `installer-output\TelegramBroadcast-Setup-1.1.0.exe`
+   `installer-output\TelegramBroadcast-Setup-1.1.1.exe`
 
 ## Manual way
 
@@ -70,7 +70,7 @@ certificate (e.g. via Azure Trusted Signing or an OV/EV certificate):
 
 ```bat
 signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a dist\TelegramBroadcast\TelegramBroadcast.exe
-signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a installer-output\TelegramBroadcast-Setup-1.1.0.exe
+signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a installer-output\TelegramBroadcast-Setup-1.1.1.exe
 ```
 
 (Inno Setup can also sign automatically with a `SignTool=` directive.) This costs

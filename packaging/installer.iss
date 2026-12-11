@@ -1,8 +1,8 @@
-; Inno Setup script - builds TelegramBroadcast-Setup-1.1.0.exe
+; Inno Setup script - builds TelegramBroadcast-Setup-1.1.1.exe
 ; Requires Inno Setup 6 (https://jrsoftware.org/isinfo.php). Run after PyInstaller:
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\installer.iss
 #define AppName "OwnerIT Telegram Broadcast"
-#define AppVersion "1.1.0"
+#define AppVersion "1.1.1"
 #define AppExe "TelegramBroadcast.exe"
 
 [Setup]

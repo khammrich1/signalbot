@@ -2,7 +2,7 @@
 
 ## Option A: Installer (recommended for the client)
 
-1. Get **`TelegramBroadcast-Setup-1.1.0.exe`** from OwnerIT (built with
+1. Get **`TelegramBroadcast-Setup-1.1.1.exe`** from OwnerIT (built with
    [BUILD_WINDOWS_EXE.md](BUILD_WINDOWS_EXE.md)).
 2. Double-click it. No administrator rights are needed; it installs just for
    the current Windows user.

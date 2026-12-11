@@ -5,7 +5,7 @@ REM  Needs: Python 3.12 or 3.13 (64-bit) from python.org, "Add to PATH" ticked.
 REM  Optional: Inno Setup 6 for a one-click installer.
 REM  Output:
 REM    dist\TelegramBroadcast\TelegramBroadcast.exe          (portable folder)
-REM    installer-output\TelegramBroadcast-Setup-1.1.0.exe     (if Inno Setup found)
+REM    installer-output\TelegramBroadcast-Setup-1.1.1.exe     (if Inno Setup found)
 REM ======================================================================
 setlocal
 cd /d "%~dp0"
@@ -37,7 +37,7 @@ echo [5/5] Building installer (optional)...
 set ISCC="%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if exist %ISCC% (
   %ISCC% packaging\installer.iss || goto :fail
-  echo Installer: installer-output\TelegramBroadcast-Setup-1.1.0.exe
+  echo Installer: installer-output\TelegramBroadcast-Setup-1.1.1.exe
 ) else (
   echo Inno Setup not found - skipping installer. The app is in dist\TelegramBroadcast\
 )
