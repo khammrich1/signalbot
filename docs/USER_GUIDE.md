@@ -89,11 +89,19 @@ groups, channels, bots, or deleted accounts.
       **Bold**, **Italic**, **Underline** or **Strikethrough** above the message box (or press Ctrl+B,
       Ctrl+I or Ctrl+U). Click the same button again to undo it. **Clear formatting** removes it.
       The Preview shows the formatting exactly as people will see it.
+    - **Monospace** makes text fixed-width (good for codes and prices). **Font ▾** changes the look of
+      the selected text (or the whole message) with styled letters such as 𝐀𝐁𝐂, 𝓐𝓑𝓒 or ᴀʙᴄ; pick
+      **Normal** to change it back. `{first_name}` is never changed. **Clear formatting** also turns
+      styled letters back to normal.
+    - **😊 Emoji** opens a small emoji picker. Click an emoji to add it where the cursor is.
     - Click **📎 Add photo / video / file** to attach something (optional).
     - Leave **"Reply STOP to unsubscribe"** ticked.
 3. On the right, **Show:** is set to **Everyone in my chats**, and everyone is
     already ticked. Untick anyone you want to skip. People who opted out are shown
     in grey and **left out automatically**.
+    - **Sort by:** changes the order of the list (most recent activity, oldest activity, most recent
+      reply, longest since they replied, name A → Z or Z → A). Messages are sent in the order shown.
+    - Under the list you see **Estimated send time** for the people who are ticked.
 4. Click **Preview & Send…**
 
 ![Send tab](img/04_send_tab.png)
@@ -218,7 +226,7 @@ How:
 ## History
 
 The **🕘 History** tab lists everything you've sent: when, what, and how many
-got it. Double-click a line to see each person's result. **Send again (copy
+got it. The newest row is highlighted automatically. Double-click a line to see each person's result. **Send again (copy
 text)** puts an old message back in the editor.
 
 ![History tab](img/10_history_tab.png)

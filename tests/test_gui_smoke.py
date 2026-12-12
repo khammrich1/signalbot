@@ -1,6 +1,5 @@
 """Headless GUI end-to-end test using the offline demo service (sends nothing)."""
 import os
-import time
 
 import pytest
 
@@ -10,35 +9,14 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 
-def wait_until(cond, timeout=60):
-    app = QApplication.instance()
-    end = time.time() + timeout
-    while time.time() < end:
-        app.processEvents()
-        if cond():
-            return True
-        time.sleep(0.02)
-    return False
+from guikit import close_window, make_window, wait_until  # noqa: E402
 
 
 @pytest.fixture
 def win(storage, monkeypatch):
-    app = QApplication.instance() or QApplication([])
-    from tgbroadcast.demo_service import DemoTelegramService
-    from tgbroadcast.gui import main_window as mw
-    # Auto-confirm the preview dialog and silence message boxes
-    monkeypatch.setattr(mw.PreviewDialog, "exec", lambda self: (self.chk.setChecked(True), 1)[1])
-    monkeypatch.setattr(mw, "info_box", lambda *a, **k: None)
-    monkeypatch.setattr(mw, "error_box", lambda *a, **k: (_ for _ in ()).throw(AssertionError(a[2])))
-    svc = DemoTelegramService(storage, fail_rate=0.0)
-    w = mw.MainWindow(storage, svc, demo=True)
-    w.show()
-    w.start()
-    assert wait_until(lambda: len(storage.list_contacts()) == 20)
+    w, svc = make_window(storage, monkeypatch)
     yield w, svc
-    w.active = None
-    w.close()
-    svc.worker.stop()
+    close_window(w, svc)
 
 
 def test_default_is_all_open_chats_preselected(win, storage):

@@ -90,3 +90,59 @@ def human_duration(seconds: Optional[float]) -> str:
         return f"{m} min"
     h, m = divmod(m, 60)
     return f"{h} h {m} min"
+
+
+def approx_duration(seconds: Optional[float]) -> str:
+    """Like human_duration but friendlier for estimates: 'less than a minute', '14 min', '1 hr 50 min'."""
+    if seconds is None:
+        return "?"
+    s = int(round(seconds))
+    if s < 60:
+        return "less than a minute"
+    m = int(round(s / 60))
+    if m < 60:
+        return f"{m} min"
+    h, m = divmod(m, 60)
+    return f"{h} hr" + (f" {m} min" if m else "")
+
+
+def _days_word(days: int) -> str:
+    return f"~{days} day" + ("s" if days != 1 else "")
+
+
+def estimate_label(policy: ThrottlePolicy, n: int, sent_today: int = 0, selected_word: str = "selected") -> str:
+    """'Estimated send time: ...' for n messages under the current pacing and daily limit."""
+    if n <= 0:
+        return "Estimated send time: —"
+    t = Throttle(policy)
+    days = t.estimate_days(n, sent_today)
+    left_today = t.remaining_today(sent_today)
+    count = f"{n} {selected_word}"
+    if days <= 1:
+        return f"Estimated send time: ~{approx_duration(t.estimate_seconds(n))} ({count})"
+    if left_today <= 0:
+        return (f"Estimated send time: today's limit of {policy.daily_cap} is already used, "
+                f"{_days_word(days)} total ({count}, {policy.daily_cap}/day limit)")
+    today = approx_duration(t.estimate_seconds(left_today))
+    return (f"Estimated send time: ~{today} today, {_days_word(days)} total "
+            f"({count}, {policy.daily_cap}/day limit)")
+
+
+def remaining_label(policy: ThrottlePolicy, pending: int, sent_today: int = 0, paused: bool = False,
+                    current_wait: float = 0.0) -> str:
+    """'Est. time remaining: ...' while sending, for the messages still waiting to go out."""
+    if pending <= 0:
+        return "Est. time remaining: —"
+    t = Throttle(policy)
+    left_today = t.remaining_today(sent_today)
+    today_n = min(pending, left_today)
+    # waits between the remaining sends, plus the wait already in progress
+    secs = (t.estimate_seconds(today_n + 1) if today_n else 0.0) + max(0.0, current_wait)
+    days = t.estimate_days(pending, sent_today) if left_today > 0 else t.estimate_days(pending, sent_today)
+    tail = " (paused)" if paused else ""
+    if days <= 1:
+        return f"Est. time remaining: ~{approx_duration(secs)}{tail}"
+    if today_n <= 0:
+        return f"Est. time remaining: continues tomorrow, {_days_word(days)} total{tail}"
+    return (f"Est. time remaining: ~{approx_duration(secs)} today, {_days_word(days)} total "
+            f"({policy.daily_cap}/day limit){tail}")

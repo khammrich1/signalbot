@@ -1,10 +1,10 @@
-"""Text formatting for announcements (bold, italic, underline, strikethrough).
+"""Text formatting for announcements (bold, italic, underline, strikethrough, monospace).
 
 The message box is a rich-text editor. What gets stored (broadcasts table, History, saved invite
 wording) is the *stored text*:
 
 * a message without formatting is stored exactly as typed (plain text), so everything behaves as before;
-* a formatted message is stored as a small HTML fragment made only of <b> <i> <u> <s> tags, <br> line
+* a formatted message is stored as a small HTML fragment made only of <b> <i> <u> <s> <tt> tags, <br> line
   breaks and escaped text, starting with FORMAT_PREFIX (an invisible marker + a tag).
 
 Because the marker can never be typed or pasted by the user, text somebody typed such as "<b>x</b>",
@@ -24,7 +24,8 @@ from typing import Optional
 
 FORMAT_MARK = "\u2063"                    # invisible separator, stripped from anything the user types
 FORMAT_PREFIX = FORMAT_MARK + "<bfmt>"    # start of every stored formatted message
-STYLES = ("b", "i", "u", "s")             # bold, italic, underline, strikethrough (nesting order)
+STYLES = ("b", "i", "u", "s", "tt")       # bold, italic, underline, strikethrough, monospace (nesting order)
+STYLE_NAMES = {"b": "Bold", "i": "Italic", "u": "Underline", "s": "Strikethrough", "tt": "Monospace"}
 
 Span = tuple[str, int, int]               # (style, utf-16 offset, utf-16 length)
 
@@ -208,10 +209,9 @@ def _trim_whitespace(plain: str, spans: list[Span]) -> list[Span]:
     return out
 
 
-def to_display_html(stored: str) -> str:
-    """Safe HTML for the preview bubble: every character escaped, only our own formatting tags, <br> lines."""
+def _serialize_display(runs: Runs) -> str:
     out, open_tags = [], []
-    for text, styles in stored_to_runs(stored):
+    for text, styles in runs:
         keep = 0
         while keep < len(open_tags) and keep < len(styles) and open_tags[keep] == styles[keep]:
             keep += 1
@@ -219,9 +219,25 @@ def to_display_html(stored: str) -> str:
             out.append(f"</{tag}>")
         open_tags = list(open_tags[:keep])
         for tag in styles[keep:]:
-            out.append(f"<{tag}>")
+            out.append(_DISPLAY_OPEN.get(tag, f"<{tag}>"))
             open_tags.append(tag)
         out.append(_escape(text).replace("\n", "<br>"))
     for tag in reversed(open_tags):
         out.append(f"</{tag}>")
     return "".join(out)
+
+
+_DISPLAY_OPEN = {"tt": "<tt style='font-family:Consolas,\'Courier New\',monospace'>"}
+
+
+def to_display_html(stored: str) -> str:
+    """Safe HTML for the preview bubble: every character escaped, only our own formatting tags, <br> lines."""
+    return _serialize_display(stored_to_runs(stored))
+
+
+def map_runs_text(runs: Runs, fn) -> Runs:
+    """Apply fn(text) -> text to the text of every run (used for Unicode "font" styling).
+
+    Adjacent runs are merged by runs_to_stored, so styles are kept exactly.
+    """
+    return [(fn(t), st) for t, st in runs]

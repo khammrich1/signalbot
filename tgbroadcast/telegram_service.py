@@ -73,7 +73,8 @@ def _formatting_entities(text: str):
         return text, None
     from telethon import types
     kinds = {"b": types.MessageEntityBold, "i": types.MessageEntityItalic,
-             "u": types.MessageEntityUnderline, "s": types.MessageEntityStrike}
+             "u": types.MessageEntityUnderline, "s": types.MessageEntityStrike,
+             "tt": types.MessageEntityCode}
     try:
         plain, spans = fmt.to_plain_and_spans(text)
     except Exception:  # defensive: send the visible text rather than fail

@@ -25,9 +25,10 @@ from ..csv_io import backup_network, export_csv, import_csv
 from ..filters import DAY_PRESETS, F_ALL, FILTERS, NEEDS_DAYS, age, apply_filter
 from ..paths import app_dir, attachments_dir, backups_dir, log_dir
 from ..sender import MAX_TEXT, BroadcastRunner
+from ..sorting import DEFAULT_SORT, SORT_OPTIONS, sort_contacts
 from ..storage import (B_PAUSED, B_WAITING_CAP, DEFAULT_SETTINGS, KIND_ANNOUNCEMENT, KIND_INVITE,
                        STATUS_NONE, STATUS_OPTED_OUT, STATUS_SUBSCRIBED, Storage, parse_iso, utcnow)
-from ..throttle import Throttle, ThrottlePolicy, human_duration
+from ..throttle import Throttle, ThrottlePolicy, estimate_label, human_duration
 from .common import (BROADCAST_LABELS, STATUS_LABELS, Bridge, ask, attachment_kind, error_box, info_box,
                      local_time, run_async)
 from .editor import MessageEditor, editor_with_toolbar
@@ -83,6 +84,9 @@ class CheckList(QWidget):
     def __init__(self, empty_hint: str):
         super().__init__()
         self.selected: set[int] = set()
+        self.sort_key = DEFAULT_SORT
+        self._raw_contacts: list = []
+        self._raw_disabled: list = []
         self._contacts = []
         self._disabled: list[tuple] = []   # (contact, reason)
         self.label_fn = lambda c: c.display_name + (f"   @{c.username}" if c.username else "")
@@ -102,8 +106,18 @@ class CheckList(QWidget):
         self.on_change = lambda: None
 
     def set_contacts(self, contacts, disabled=()):
-        self._contacts = list(contacts)
-        self._disabled = list(disabled)
+        self._raw_contacts, self._raw_disabled = list(contacts), list(disabled)
+        self._apply_sort(contacts, disabled)
+
+    def set_sort(self, key: str):
+        """Change the sort order (keeps who is ticked; changes the order they are sent in)."""
+        self.sort_key = key or DEFAULT_SORT
+        self._apply_sort(self._raw_contacts, self._raw_disabled)
+
+    def _apply_sort(self, contacts, disabled=()):
+        self._contacts = sort_contacts(contacts, self.sort_key)
+        reasons = {c.id: r for c, r in disabled}
+        self._disabled = [(c, reasons[c.id]) for c in sort_contacts([c for c, _ in disabled], self.sort_key)]
         ids = {c.id for c in self._contacts}
         self.selected &= ids
         self.empty.setVisible(not self._contacts and not self._disabled)
@@ -162,7 +176,11 @@ class CheckList(QWidget):
         self._fill()
 
     def ordered_selection(self) -> list[int]:
+        """Selected ids in the currently displayed sort order (= the order they are sent in)."""
         return [c.id for c in self._contacts if c.id in self.selected]
+
+    def selected_ids(self) -> list[int]:
+        return self.ordered_selection()
 
     def left_out_ids(self) -> list[int]:
         return [c.id for c, _ in self._disabled]
@@ -308,6 +326,7 @@ class MainWindow(QMainWindow):
             self.refresh_ask_list()
             self.refresh_people()
             self.refresh_history()
+            self._update_estimates()
         except Exception:
             log.exception("refresh failed")
 
@@ -361,6 +380,17 @@ class MainWindow(QMainWindow):
         del_g = QPushButton("Delete group"); del_g.clicked.connect(self._delete_group)
         grow.addWidget(self.group_combo, 1); grow.addWidget(save_g); grow.addWidget(del_g)
         rl.addLayout(grow)
+        srow = QHBoxLayout()
+        self.send_sort = QComboBox(); self.send_sort.setObjectName("send_sort")
+        for key, label in SORT_OPTIONS:
+            self.send_sort.addItem(label, key)
+        self.send_sort.setCurrentIndex(self.send_sort.findData(DEFAULT_SORT))   # default: Name (A → Z), as before
+        self.send_sort.setToolTip("Changes the order of the list below. Messages are sent in this order, "
+                              "top to bottom.")
+        srow.addWidget(QLabel("Sort by:")); srow.addWidget(self.send_sort, 1)
+        self.send_sort.currentIndexChanged.connect(
+            lambda _: (self.send_list.set_sort(self.send_sort.currentData()), None)[1])
+        rl.addLayout(srow)
         self.send_list = CheckList("No chats to show. Click 🔄 Refresh from Telegram in the People tab, "
                                    "or pick a different 'Show' option above.")
         self.send_list.label_fn = self._send_label
@@ -376,7 +406,8 @@ class MainWindow(QMainWindow):
         lay.addWidget(split, 1)
 
         bottom = QHBoxLayout()
-        self.send_est = QLabel(""); self.send_est.setObjectName("hint")
+        self.send_est = QLabel(""); self.send_est.setObjectName("estimate"); self.send_est.setWordWrap(True)
+        self.send_est.setToolTip("Rough estimate from the pacing and daily limit in Settings.")
         self.preview_btn = QPushButton("3. Preview && Send…"); self.preview_btn.setObjectName("primary")
         self.preview_btn.clicked.connect(self._preview_announcement)
         bottom.addWidget(self.send_est, 1); bottom.addWidget(self.preview_btn)
@@ -506,20 +537,16 @@ class MainWindow(QMainWindow):
                                daily_cap=p.daily_cap, max_auto_floodwait=p.max_auto_floodwait)
         return p
 
-    def _estimate(self, kind: str, n: int) -> str:
-        if n <= 0:
-            return ""
-        t = Throttle(self._policy(kind))
-        sent_today = self.storage.sent_today(kind)
-        days = t.estimate_days(n, sent_today)
-        dur = human_duration(t.estimate_seconds(min(n, t.remaining_today(sent_today) or n)))
-        if days <= 1:
-            return f"At the safe pace this takes about {dur} (keep the app open)."
-        return (f"Daily limit is {t.policy.daily_cap}, so this is spread over about {days} days. "
-                "It continues automatically each day while the app is open.")
+    def _estimate(self, kind: str, n: int, selected_word: str = "selected") -> str:
+        """'Estimated send time: ...' using the current pacing settings, daily limit and today's sends."""
+        return estimate_label(self._policy(kind), n, self.storage.sent_today(kind), selected_word)
 
     def _update_send_estimate(self):
         self.send_est.setText(self._estimate(KIND_ANNOUNCEMENT, len(self.send_list.selected)))
+
+    def _update_estimates(self):
+        self._update_send_estimate()
+        self.ask_est.setText(self._estimate(KIND_INVITE, len(self.ask_list.selected)))
 
     def _preflight(self) -> bool:
         if self.active:
@@ -557,7 +584,7 @@ class MainWindow(QMainWindow):
         names = {c.id: c.display_name for c in self.storage.list_contacts()}
         sample = self.storage.get_contact(queued[0]) if queued else None
         dlg = PreviewDialog(self, kind, text, attachment, att_kind, sample, len(queued), skipped,
-                            self._estimate(kind, len(queued)), names)
+                            self._estimate(kind, len(queued), "queued"), names)
         if not dlg.exec():
             return
         stored_att = ""
@@ -588,7 +615,7 @@ class MainWindow(QMainWindow):
 
         runner = BroadcastRunner(self.storage, self.service, bid, policy=policy, on_event=on_event)
         title = ("Sending announcement" if b["kind"] == KIND_ANNOUNCEMENT else "Asking for permission") + f" (#{bid})"
-        win = ProgressWindow(self, title, b["total"], runner)
+        win = ProgressWindow(self, title, b["total"], runner, storage=self.storage, policy=policy, kind=b["kind"])
         win.sent, win.failed = b["sent"], b["failed"]
         win._update_counts()
         holder.update(runner=runner, window=win, bid=bid, kind=b["kind"])
@@ -669,12 +696,24 @@ class MainWindow(QMainWindow):
         self.ask_list = CheckList("No one left to ask. Click 'Refresh from Telegram' in the People tab "
                                   "to load new chats.")
         self.ask_list.on_change = lambda: self.ask_est.setText(self._estimate(KIND_INVITE, len(self.ask_list.selected)))
+        srow = QHBoxLayout()
+        self.ask_sort = QComboBox(); self.ask_sort.setObjectName("ask_sort")
+        for key, label in SORT_OPTIONS:
+            self.ask_sort.addItem(label, key)
+        self.ask_sort.setCurrentIndex(self.ask_sort.findData(DEFAULT_SORT))   # default: Name (A → Z), as before
+        self.ask_sort.setToolTip("Changes the order of the list below. Messages are sent in this order, "
+                              "top to bottom.")
+        srow.addWidget(QLabel("Sort by:")); srow.addWidget(self.ask_sort, 1)
+        self.ask_sort.currentIndexChanged.connect(
+            lambda _: (self.ask_list.set_sort(self.ask_sort.currentData()), None)[1])
+        rl.addLayout(srow)
         rl.addWidget(self.ask_list, 1)
         split.addWidget(right)
         split.setSizes([500, 500])
         lay.addWidget(split, 1)
         bottom = QHBoxLayout()
-        self.ask_est = QLabel(""); self.ask_est.setObjectName("hint"); self.ask_est.setWordWrap(True)
+        self.ask_est = QLabel(""); self.ask_est.setObjectName("estimate"); self.ask_est.setWordWrap(True)
+        self.ask_est.setToolTip("Rough estimate from the pacing and daily limit in Settings.")
         self.ask_status = QLabel(""); self.ask_status.setWordWrap(True)
         btn = QPushButton("3. Preview && Start asking…"); btn.setObjectName("primary")
         btn.clicked.connect(self._preview_invites)
@@ -944,11 +983,13 @@ class MainWindow(QMainWindow):
                 if j == 3 and b.get("status_detail"):
                     it.setToolTip(b["status_detail"])
                 self.hist.setItem(i, j, it)
+        if self.hist.rowCount() > 0 and self.hist.currentRow() < 0:
+            self.hist.selectRow(0)          # newest send is highlighted, so the buttons below always have a row
 
     def _hist_selected(self) -> Optional[int]:
         r = self.hist.currentRow()
         if r < 0:
-            info_box(self, "Select a row", "Click a broadcast in the list first."); return None
+            info_box(self, "Select a row", "Click one of the rows in the table above to highlight it first."); return None
         return self.hist.item(r, 0).data(Qt.UserRole)
 
     def _hist_details(self):
@@ -1081,6 +1122,7 @@ class MainWindow(QMainWindow):
         self.storage.set_setting("subscribe_confirm_text", self.conf_in_text.text().strip())
         log.info("settings saved")
         self._msg_changed()
+        self._update_estimates()
         self.statusBar().showMessage("Settings saved.", 5000)
 
     def _reset_settings(self):

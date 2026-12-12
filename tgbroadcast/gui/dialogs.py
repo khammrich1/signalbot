@@ -240,9 +240,15 @@ class PreviewDialog(QDialog):
         summary = (f"<b>{queued}</b> {'person' if queued == 1 else 'people'} will get this, one at a time.")
         if skipped:
             summary += f" <b>{len(skipped)}</b> left out (see below)."
-        summary += f"<br>{html.escape(est_text)}"
         s = QLabel(summary); s.setWordWrap(True)
         lay.addWidget(s)
+        # estimated send time for the queued people, from the current pacing settings
+        self.estimate = QLabel(est_text or "Estimated send time: —")
+        self.estimate.setObjectName("estimate")
+        self.estimate.setWordWrap(True)
+        self.estimate.setStyleSheet("QLabel#estimate { background:#eef7fd; border:1px solid #b9def3; "
+                                    "padding:6px; border-radius:4px; font-weight:bold; }")
+        lay.addWidget(self.estimate)
         if skipped:
             lst = QListWidget(); lst.setMaximumHeight(90)
             for cid, reason in skipped:
@@ -266,9 +272,14 @@ class PreviewDialog(QDialog):
 class ProgressWindow(QDialog):
     """Non-modal progress window. Closing it keeps sending in the background."""
 
-    def __init__(self, parent, title: str, total: int, runner):
+    def __init__(self, parent, title: str, total: int, runner, storage=None, policy=None, kind: str = ""):
         super().__init__(parent)
         self.runner = runner
+        self.storage = storage if storage is not None else getattr(runner, "storage", None)
+        self.policy = policy if policy is not None else getattr(runner, "policy", None)
+        self.kind = kind or getattr(runner, "kind", "")
+        self.bid = getattr(runner, "bid", None)
+        self.finished = False
         self.setWindowTitle(title)
         self.setMinimumSize(520, 480)
         self.setModal(False)
@@ -277,7 +288,9 @@ class ProgressWindow(QDialog):
         self.status.setStyleSheet("font-size:12pt")
         self.bar = QProgressBar(); self.bar.setRange(0, max(1, total)); self.bar.setValue(0)
         self.counts = QLabel("")
-        lay.addWidget(self.status); lay.addWidget(self.bar); lay.addWidget(self.counts)
+        self.eta = QLabel(""); self.eta.setObjectName("estimate")
+        self.eta.setStyleSheet("QLabel#estimate { font-weight: bold; }")
+        lay.addWidget(self.status); lay.addWidget(self.bar); lay.addWidget(self.counts); lay.addWidget(self.eta)
         cols = QHBoxLayout()
         left, right = QVBoxLayout(), QVBoxLayout()
         left.addWidget(QLabel("✅ Delivered")); self.ok_list = QListWidget(); left.addWidget(self.ok_list)
@@ -297,6 +310,7 @@ class ProgressWindow(QDialog):
         self._wait_text = ""
         self.timer = QTimer(self); self.timer.timeout.connect(self._tick); self.timer.start(1000)
         self._update_counts()
+        self._update_eta()
 
     def _update_counts(self):
         done = self.sent + self.failed
@@ -309,12 +323,39 @@ class ProgressWindow(QDialog):
             self._countdown -= 1
             self.status.setText(f"{self._wait_text}. Next message in {human_duration(self._countdown)}. "
                                 "(The pause is on purpose, to protect your account.)")
+        self._update_eta()
+
+    def _pending(self) -> int:
+        if self.storage is not None and self.bid is not None:
+            try:
+                return len(self.storage.pending_deliveries(self.bid))
+            except Exception:
+                pass
+        return max(0, self.total - self.sent - self.failed - self.skipped)
+
+    def _update_eta(self):
+        """Live 'Est. time remaining' from the messages still waiting and the current pacing."""
+        from ..throttle import remaining_label
+        if self.finished or self.policy is None:
+            self.eta.setText("Est. time remaining: —" if self.finished else "")
+            return
+        pending = self._pending()
+        sent_today = 0
+        if self.storage is not None:
+            try:
+                sent_today = self.storage.sent_today(self.kind or None)
+            except Exception:
+                sent_today = 0
+        wait = self._countdown if (self._countdown > 0 and not self.runner.paused) else 0
+        self.eta.setText(remaining_label(self.policy, pending, sent_today, paused=bool(self.runner.paused),
+                                         current_wait=wait))
 
     def _toggle_pause(self):
         if self.runner.paused:
             self.runner.resume(); self.pause_btn.setText("⏸ Pause")
         else:
             self.runner.pause(); self.pause_btn.setText("▶ Resume")
+        self._update_eta()
 
     def _cancel(self):
         if QMessageBox.question(self, "Cancel?", "Stop sending? People not reached yet will NOT get the message.",
@@ -343,8 +384,10 @@ class ProgressWindow(QDialog):
             self.status.setText(f"<b>{label}</b>. {html.escape(ev.get('text', ''))}")
             self.pause_btn.setEnabled(False); self.cancel_btn.setEnabled(False)
             self.close_btn.setText("Close")
+            self.finished = True
             self.show(); self.raise_()
         self._update_counts()
+        self._update_eta()
 
 
 # --------------------------------------------------------------------------- history details

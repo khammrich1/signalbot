@@ -22,8 +22,13 @@ quiet" filter) → **Preview** → **Send**.
 * **Text, photos, videos, files**, with `{first_name}` personalization and an
   automatic "Reply STOP to unsubscribe." line (on by default).
 * **Formatting buttons** (Bold, Italic, Underline, Strikethrough, Clear formatting) on the
-  Send and Ask tabs, v1.1.1. Formatting is sent as Telegram formatting entities, never as
+  Send and Ask tabs, v1.1.2. Formatting is sent as Telegram formatting entities, never as
   parsed HTML/Markdown, so `<`, `>`, `&`, `*`, `_` typed in a message are always literal.
+* **v1.1.2:** **Monospace** button (Telegram code entity), **Font ▾** menu (Normal, Serif Bold,
+  Serif Italic, Sans Bold, Script, Small Caps, Double-Struck as Unicode styled letters; `{first_name}`
+  is never changed), **😊 Emoji** picker, **Estimated send time** on the Send/Ask tabs, in the preview
+  and as **Est. time remaining** while sending, and a **Sort by:** dropdown (recent activity, replies,
+  name) whose order is also the send order. History highlights the newest row automatically.
 * **Preview → confirm → one Send button** (confirmation enforced in code). Live
   progress with delivered/failed lists, **pause, resume, cancel**.
 * **Opt-outs:** STOP/UNSUBSCRIBE replies opt people out automatically (live, plus
@@ -79,7 +84,7 @@ telegram-broadcast/
     secrets_store.py         keyring (Windows Credential Manager) wrapper
     demo_service.py          offline fake Telegram for demo + tests
     paths.py, logging_setup.py
-    gui/                     PySide6 main window + dialogs (editor.py = message box + formatting buttons)
+    gui/                     PySide6 main window + dialogs
   tests/                     pytest suite (storage, filters, dedupe, opt-out, throttle, sender, Telethon mocks, demo, headless GUI)
   packaging/                 PyInstaller spec, version info, Inno Setup script
   tools/make_screenshots.py  regenerates docs/img from demo mode
