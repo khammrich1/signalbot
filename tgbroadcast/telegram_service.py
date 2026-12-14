@@ -49,7 +49,7 @@ def _map_error(e: Exception) -> Exception:
     if isinstance(e, (te.FloodWaitError, te.SlowModeWaitError)):
         return FloodWait(getattr(e, "seconds", 60))
     if isinstance(e, te.PeerFloodError):
-        return PeerFlood("PEER_FLOOD")
+        return PeerFlood(f"PEER_FLOOD ({type(e).__name__}): {e}")
     if isinstance(e, (te.UserDeactivatedBanError, te.AuthKeyUnregisteredError, te.SessionRevokedError,
                       te.AuthKeyDuplicatedError, te.UserDeactivatedError)):
         return AccountRestricted(type(e).__name__)

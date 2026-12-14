@@ -25,6 +25,7 @@ from ..csv_io import backup_network, export_csv, import_csv
 from ..filters import DAY_PRESETS, F_ALL, FILTERS, NEEDS_DAYS, age, apply_filter
 from ..paths import app_dir, attachments_dir, backups_dir, log_dir
 from ..sender import MAX_TEXT, BroadcastRunner
+from .. import adaptive, pacing
 from ..sorting import DEFAULT_SORT, SORT_OPTIONS, sort_contacts
 from ..storage import (B_PAUSED, B_WAITING_CAP, DEFAULT_SETTINGS, KIND_ANNOUNCEMENT, KIND_INVITE,
                        STATUS_NONE, STATUS_OPTED_OUT, STATUS_SUBSCRIBED, Storage, parse_iso, utcnow)
@@ -310,7 +311,8 @@ class MainWindow(QMainWindow):
         if lock:
             self.lock_banner.setText(
                 f"⛔ Telegram limited this account for sending too many messages. Sending is paused until "
-                f"{lock.astimezone():%a %b %d, %I:%M %p}. In Telegram, message @SpamBot to check your account status.")
+                f"{lock.astimezone():%a %b %d, %I:%M %p}. In Telegram, message @SpamBot to check your account status. "
+                "(Settings → Telegram limit protection lets you change this pause.)")
         last = parse_iso(self.storage.get_setting("last_backup_at"))
         due = (c[STATUS_SUBSCRIBED] + c["open"]) > 0 and (last is None or utcnow() - last > timedelta(days=BACKUP_REMIND_DAYS))
         self.backup_banner.setVisible(due)
@@ -327,6 +329,7 @@ class MainWindow(QMainWindow):
             self.refresh_people()
             self.refresh_history()
             self._update_estimates()
+            self._refresh_protection()
         except Exception:
             log.exception("refresh failed")
 
@@ -1052,16 +1055,108 @@ class MainWindow(QMainWindow):
             self.spins[key] = (s, scale)
             return s
 
+        self.pace = {}
         for prefix, title in [("announce", "Announcements"), ("invite", "Permission requests")]:
-            g = QGroupBox(title); f = QFormLayout(g)
-            f.addRow("Wait between messages, at least", spin(f"{prefix}_min_delay", 5, 3600, " s"))
-            f.addRow("…and at most", spin(f"{prefix}_max_delay", 5, 7200, " s"))
-            f.addRow("Take a longer break every", spin(f"{prefix}_rest_every", 1, 500, " messages"))
-            f.addRow("Break length, at least", spin(f"{prefix}_rest_min", 1, 240, " min", 60))
-            f.addRow("…and at most", spin(f"{prefix}_rest_max", 1, 480, " min", 60))
-            f.addRow("Daily limit", spin(f"{prefix}_daily_cap", 1, 1000, " messages"))
+            g = QGroupBox(title); gl = QVBoxLayout(g); f = QFormLayout()
+            mode = QComboBox(); mode.setObjectName(f"{prefix}_mode")
+            mode.addItem("Automatic (recommended)", "auto")
+            mode.addItem("Manual (advanced)", "manual")
+            mode.setCurrentIndex(max(0, mode.findData(self.storage.get_setting(f"{prefix}_pacing_mode"))))
+            mode.setToolTip("Automatic: you say how many messages a day and over how many hours, and the app works "
+                            "out the waits and breaks for you (never closer than 90 seconds apart).\n"
+                            "Manual: you type every wait and break yourself.")
+            f.addRow("Pacing", mode)
+            count = spin(f"{prefix}_daily_cap", 1, 1000, " messages")
+            count.setToolTip("How many messages the app may send per day. Telegram, not this app, decides how many "
+                             "your account can really send, and it trips fastest on cold chats (people who haven't "
+                             "messaged you recently or don't have you saved). Start low and raise it slowly.")
+            f.addRow("Messages per day", count)
+            hours = spin(f"{prefix}_window_hours", pacing.MIN_WINDOW_HOURS, pacing.MAX_WINDOW_HOURS, " hours")
+            hours.setToolTip("Sending is spread over this many hours (1 to 16). More hours means longer waits "
+                             "between messages, which is gentler on your account. The app has to stay open.")
+            hours_lbl = QLabel("Send over (hours)")
+            f.addRow(hours_lbl, hours)
+            gl.addLayout(f)
+            readout = QLabel(""); readout.setWordWrap(True); readout.setObjectName("estimate")
+            readout.setStyleSheet("QLabel#estimate { font-weight: bold; }")
+            warn_lbl = QLabel(""); warn_lbl.setWordWrap(True); warn_lbl.setObjectName("bad")
+            gl.addWidget(readout); gl.addWidget(warn_lbl)
+            manual = QGroupBox("Manual (advanced)"); mf = QFormLayout(manual)
+            mf.addRow("Wait between messages, at least", spin(f"{prefix}_min_delay", 5, 3600, " s"))
+            mf.addRow("…and at most", spin(f"{prefix}_max_delay", 5, 7200, " s"))
+            mf.addRow("Take a longer break every", spin(f"{prefix}_rest_every", 1, 500, " messages"))
+            mf.addRow("Break length, at least", spin(f"{prefix}_rest_min", 1, 240, " min", 60))
+            mf.addRow("…and at most", spin(f"{prefix}_rest_max", 1, 480, " min", 60))
+            gl.addWidget(manual)
             lay.addWidget(g)
-        g = QGroupBox("Messages & replies"); f = QFormLayout(g)
+            self.pace[prefix] = dict(mode=mode, count=count, hours=hours, hours_lbl=hours_lbl, readout=readout,
+                                     warn=warn_lbl, manual=manual)
+            mode.currentIndexChanged.connect(lambda _=0, pf=prefix: self._update_pacing_readout(pf))
+            count.valueChanged.connect(lambda _=0, pf=prefix: self._update_pacing_readout(pf))
+            hours.valueChanged.connect(lambda _=0, pf=prefix: self._update_pacing_readout(pf))
+            self._update_pacing_readout(prefix)
+
+        g = QGroupBox("Telegram limit protection"); pl = QVBoxLayout(g)
+        help_lbl = QLabel(
+            "<b>Telegram, not this app, decides how many messages your account can send.</b> "
+            "Messages to people who haven't written to you recently, or who don't have you saved as a contact "
+            "(cold chats), trip Telegram's limit fastest. When Telegram says &quot;too many&quot; (PEER_FLOOD) the app "
+            "stops, pauses sending for the cooldown below, and lowers your daily limit so it doesn't happen again. "
+            "Warm chats (people who answered you lately) are much safer.")
+        help_lbl.setWordWrap(True); help_lbl.setObjectName("banner")
+        pl.addWidget(help_lbl)
+        self.adaptive_chk = QCheckBox("Lower the daily limit automatically if Telegram flags the account, "
+                                      "and raise it slowly after clean days")
+        self.adaptive_chk.setChecked(adaptive.enabled(self.storage))
+        self.adaptive_chk.setToolTip("After a PEER_FLOOD the limit drops to about half of what was delivered that "
+                                     "day (never below 10). After 3 clean days in a row it grows about 20% per clean "
+                                     "day, never above the number you typed above.")
+        pl.addWidget(self.adaptive_chk)
+        self.adaptive_status = QLabel(""); self.adaptive_status.setWordWrap(True)
+        pl.addWidget(self.adaptive_status)
+        arow = QHBoxLayout()
+        self.adaptive_reset_btn = QPushButton("Use my own daily limit again")
+        self.adaptive_reset_btn.setToolTip("Drops the automatic lower limit and uses the numbers typed above.")
+        self.adaptive_reset_btn.clicked.connect(self._adaptive_reset)
+        arow.addWidget(self.adaptive_reset_btn); arow.addStretch(1)
+        pl.addLayout(arow)
+        cf = QFormLayout()
+        cool = spin("peer_flood_hours", adaptive.LOCK_MIN_HOURS, adaptive.LOCK_MAX_HOURS, " hours")
+        cool.setToolTip("How long all sending stays paused after Telegram flags the account (1 to 72 hours). "
+                        "Longer is safer: sending again too soon can make Telegram's limit last longer.")
+        self.cooldown_spin = cool
+        cf.addRow("Pause sending for this long after a flag", cool)
+        pl.addLayout(cf)
+        self.pause_lbl = QLabel(""); self.pause_lbl.setWordWrap(True)
+        pl.addWidget(self.pause_lbl)
+        crow = QHBoxLayout()
+        self.clear_pause_btn = QPushButton("Clear pause…")
+        self.clear_pause_btn.setToolTip("Lifts the pause now. Check @SpamBot in Telegram first.")
+        self.clear_pause_btn.clicked.connect(self._clear_pause)
+        crow.addWidget(self.clear_pause_btn); crow.addStretch(1)
+        pl.addLayout(crow)
+        # ---- the Telegram flag log: every PEER_FLOOD with full details
+        hdr = QLabel("<b>Telegram flag log</b>"); pl.addWidget(hdr)
+        self.flood_summary = QLabel(""); self.flood_summary.setWordWrap(True)
+        pl.addWidget(self.flood_summary)
+        self.flood_table = QTableWidget(0, len(self.FLOOD_COLS))
+        self.flood_table.setHorizontalHeaderLabels(self.FLOOD_COLS)
+        self.flood_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.flood_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.flood_table.verticalHeader().setVisible(False)
+        self.flood_table.horizontalHeader().setStretchLastSection(True)
+        self.flood_table.setMinimumHeight(150)
+        self.flood_table.setToolTip("Newest first. Point at a row to see every detail. Export CSV saves all of it.")
+        pl.addWidget(self.flood_table)
+        frow = QHBoxLayout()
+        self.flood_export_btn = QPushButton("Export CSV…")
+        self.flood_export_btn.setToolTip("Save the whole flag log to a spreadsheet file (opens in Excel).")
+        self.flood_export_btn.clicked.connect(self._export_flood_log)
+        frow.addWidget(self.flood_export_btn); frow.addStretch(1)
+        pl.addLayout(frow)
+        lay.addWidget(g)
+        self._refresh_protection()
+        g = QGroupBox("Messages && replies"); f = QFormLayout(g)
         self.footer_edit = QLineEdit(self.storage.get_setting("footer_text"))
         self.conf_out = QCheckBox("When someone replies STOP, send them a short confirmation")
         self.conf_out.setChecked(self.storage.get_bool("confirm_optout_reply"))
@@ -1083,7 +1178,7 @@ class MainWindow(QMainWindow):
         reset = QPushButton("Restore safe defaults"); reset.clicked.connect(self._reset_settings)
         row.addWidget(save); row.addWidget(reset); row.addStretch(1)
         lay.addLayout(row)
-        g = QGroupBox("Account & files"); h = QHBoxLayout(g)
+        g = QGroupBox("Account && files"); h = QHBoxLayout(g)
         for label, fn in [("Log in again", self._login), ("Log out of Telegram", self._logout),
                           ("Open log folder", lambda: open_folder(log_dir())),
                           ("Open data folder", lambda: open_folder(app_dir()))]:
@@ -1093,17 +1188,119 @@ class MainWindow(QMainWindow):
         outer.setWidget(w)
         return outer
 
+    def _update_pacing_readout(self, prefix: str):
+        w = self.pace[prefix]
+        auto = w["mode"].currentData() == "auto"
+        w["hours"].setVisible(auto); w["hours_lbl"].setVisible(auto)
+        w["readout"].setVisible(auto); w["manual"].setVisible(not auto)
+        if not auto:
+            w["warn"].setVisible(False)
+            return
+        typed = w["count"].value()
+        hrs = w["hours"].value()
+        a = adaptive.adaptive_limit(self.storage)
+        eff = min(typed, a) if a > 0 else typed
+        shown = pacing.plan(eff, hrs)
+        txt = shown.readout()
+        if eff < typed:
+            txt += f". (The automatic limit is holding you at {eff} a day for now.)"
+        w["readout"].setText(txt)
+        warn = pacing.plan(typed, hrs).warning
+        w["warn"].setText("⚠ " + warn if warn else ""); w["warn"].setVisible(bool(warn))
+
+    def _refresh_protection(self):
+        if not hasattr(self, "adaptive_status"):
+            return
+        self.adaptive_status.setText(adaptive.status_text(self.storage))
+        lock = self.storage.peer_flood_lockout()
+        if lock:
+            self.pause_lbl.setText(f"⛔ Sending is paused until {lock.astimezone():%a %b %d, %I:%M %p}.")
+        else:
+            self.pause_lbl.setText("Sending is not paused.")
+        self.clear_pause_btn.setEnabled(bool(lock))
+        self._refresh_flood_log()
+        for pf in getattr(self, "pace", {}):
+            self._update_pacing_readout(pf)
+
+    FLOOD_COLS = ["When", "Type", "Sent in run", "Sent that day", "Time in", "Last delivered to",
+                  "Failed on", "Pacing", "Limit before → after", "Pause", "Telegram said"]
+
+    def _refresh_flood_log(self):
+        if not hasattr(self, "flood_table"):
+            return
+        rows = adaptive.flood_log(self.storage)
+        self.flood_summary.setText(adaptive.flood_summary(self.storage))
+        t = self.flood_table
+        t.setRowCount(len(rows))
+
+        def who(name, cid):
+            return f"{name} ({cid})" if name and cid else (name or (str(cid) if cid else ""))
+        for i, r in enumerate(rows):
+            elapsed = adaptive.dur_text(r["run_elapsed_s"] if r.get("run_elapsed_s") is not None else r.get("day_elapsed_s"))
+            cells = [
+                r["local_at"], r["type_label"] or "",
+                "" if r.get("run_delivered") is None else str(r["run_delivered"]), str(r["delivered"]),
+                elapsed, who(r.get("last_ok_name"), r.get("last_ok_chat_id")),
+                who(r.get("failed_name"), r.get("failed_chat_id")), adaptive.pace_text(r),
+                f"{r['effective_cap']} → {r['new_cap']}" if r.get("effective_cap") is not None and r["new_cap"]
+                else (str(r["new_cap"]) if r["new_cap"] else "no change"),
+                f"{r['cooldown_hours']} h" if r.get("cooldown_hours") else "",
+                r.get("error_text") or "",
+            ]
+            tip = "\n".join(f"{h}: {c}" for h, c in zip(self.FLOOD_COLS, cells) if c)
+            if r.get("broadcast_id"):
+                tip = f"Broadcast #{r['broadcast_id']}\n" + tip
+            for c, text in enumerate(cells):
+                it = QTableWidgetItem(text); it.setToolTip(tip)
+                t.setItem(i, c, it)
+        t.resizeColumnsToContents()
+
+    def _export_flood_log(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Export Telegram flag log",
+                                              str(Path.home() / "telegram-flag-log.csv"), "CSV (*.csv)")
+        if path:
+            try:
+                n = adaptive.export_flood_csv(self.storage, path)
+                info_box(self, "Exported", f"Saved {n} flag{'s' if n != 1 else ''} to\n{path}\n\nOpens in Excel or Google Sheets.")
+            except OSError as e:
+                error_box(self, "Export failed", str(e))
+
+    def _adaptive_reset(self):
+        if ask(self, "Use my own limit", "Stop using the automatic lower limit and go back to the daily numbers "
+               "typed in Settings? If Telegram flagged the account recently, that can bring the flag back."):
+            adaptive.reset(self.storage)
+            self._refresh_protection(); self._update_estimates()
+
+    def _clear_pause(self):
+        if not self.storage.peer_flood_lockout():
+            info_box(self, "No pause", "Sending is not paused right now."); return
+        if ask(self, "Clear the pause?", "Before you do this, open Telegram and message @SpamBot to check the "
+               "account.\n\nIf @SpamBot says the account is limited, wait. Sending again too soon can make "
+               "Telegram's limit last longer.\n\nClear the pause anyway?"):
+            self.storage.clear_peer_flood_lockout()
+            log.info("peer flood pause cleared by user")
+            self.refresh_header(); self._refresh_protection(); self._update_estimates()
+
     def _save_settings(self):
         vals = {k: s.value() * scale for k, (s, scale) in self.spins.items()}
+        modes = {p: self.pace[p]["mode"].currentData() for p in ("announce", "invite")}
         for p in ("announce", "invite"):
-            if vals[f"{p}_max_delay"] < vals[f"{p}_min_delay"]:
-                error_box(self, "Check delays", "'At most' must be bigger than 'at least'."); return
-            if vals[f"{p}_rest_max"] < vals[f"{p}_rest_min"]:
-                error_box(self, "Check breaks", "Break 'at most' must be bigger than 'at least'."); return
-        risky = (vals["announce_min_delay"] < int(DEFAULT_SETTINGS["announce_min_delay"])
-                 or vals["announce_daily_cap"] > int(DEFAULT_SETTINGS["announce_daily_cap"])
-                 or vals["invite_min_delay"] < int(DEFAULT_SETTINGS["invite_min_delay"])
-                 or vals["invite_daily_cap"] > int(DEFAULT_SETTINGS["invite_daily_cap"]))
+            if modes[p] == "manual":
+                if vals[f"{p}_max_delay"] < vals[f"{p}_min_delay"]:
+                    error_box(self, "Check delays", "'At most' must be bigger than 'at least'."); return
+                if vals[f"{p}_rest_max"] < vals[f"{p}_rest_min"]:
+                    error_box(self, "Check breaks", "Break 'at most' must be bigger than 'at least'."); return
+        # automatic mode: never keep numbers that would go under the 90-second safety floor
+        for p in ("announce", "invite"):
+            if modes[p] == "auto":
+                pl = pacing.plan(vals[f"{p}_daily_cap"], vals[f"{p}_window_hours"])
+                if pl.clamped:
+                    vals[f"{p}_daily_cap"] = pl.count
+                    self.spins[f"{p}_daily_cap"][0].setValue(pl.count)
+                    info_box(self, "Lowered to fit", pl.warning)
+        risky = any(modes[p] == "manual" and (vals[f"{p}_min_delay"] < int(DEFAULT_SETTINGS[f"{p}_min_delay"])
+                                              or vals[f"{p}_daily_cap"] > int(DEFAULT_SETTINGS[f"{p}_daily_cap"]))
+                    for p in ("announce", "invite"))
         if risky and not ask(self, "Faster than recommended",
                              "These settings are faster than the safe defaults, which raises the chance Telegram "
                              "restricts your account. Save anyway?"):
@@ -1112,6 +1309,9 @@ class MainWindow(QMainWindow):
             error_box(self, "Unsubscribe line", "The unsubscribe line can't be empty."); return
         for k, v in vals.items():
             self.storage.set_setting(k, v)
+        for p, m in modes.items():
+            self.storage.set_setting(f"{p}_pacing_mode", m)
+        self.storage.set_setting("adaptive_enabled", int(self.adaptive_chk.isChecked()))
         self.storage.set_setting("footer_text", self.footer_edit.text().strip())
         self.storage.set_setting("require_subscribed", int(self.req_yes.isChecked()))
         self._send_filter_key = None
@@ -1122,6 +1322,7 @@ class MainWindow(QMainWindow):
         self.storage.set_setting("subscribe_confirm_text", self.conf_in_text.text().strip())
         log.info("settings saved")
         self._msg_changed()
+        self._refresh_protection()
         self._update_estimates()
         self.statusBar().showMessage("Settings saved.", 5000)
 
@@ -1129,6 +1330,9 @@ class MainWindow(QMainWindow):
         for k, (s, scale) in self.spins.items():
             s.setValue(int(DEFAULT_SETTINGS[k]) // scale)
         self.footer_edit.setText(DEFAULT_SETTINGS["footer_text"])
+        for p, w in self.pace.items():
+            w["mode"].setCurrentIndex(w["mode"].findData("auto"))
+        self.adaptive_chk.setChecked(True)
         self.req_yes.setChecked(False)
         self.statusBar().showMessage("Safe defaults restored. Click Save settings to keep them.", 8000)
 

@@ -27,17 +27,29 @@ class ThrottlePolicy:
         self.daily_cap = max(1, int(self.daily_cap))
 
     @classmethod
+    def from_plan(cls, plan, max_auto_floodwait: int = 900) -> "ThrottlePolicy":
+        """Policy for automatic pacing (see pacing.py). Gaps are never under the 90 s safety floor."""
+        return cls(min_delay=plan.min_delay, max_delay=plan.max_delay,
+                   rest_every=plan.rest_every, rest_min=plan.rest_min, rest_max=plan.rest_max,
+                   daily_cap=plan.count, max_auto_floodwait=max_auto_floodwait)
+
+    @classmethod
     def from_settings(cls, storage: Storage, kind: str) -> "ThrottlePolicy":
+        from . import adaptive, pacing
         p = "announce" if kind == KIND_ANNOUNCEMENT else "invite"
-        return cls(
-            min_delay=storage.get_int(f"{p}_min_delay"),
-            max_delay=storage.get_int(f"{p}_max_delay"),
-            rest_every=storage.get_int(f"{p}_rest_every"),
-            rest_min=storage.get_int(f"{p}_rest_min"),
-            rest_max=storage.get_int(f"{p}_rest_max"),
-            daily_cap=storage.get_int(f"{p}_daily_cap"),
-            max_auto_floodwait=storage.get_int("max_auto_floodwait"),
-        )
+        cap = adaptive.effective_cap(storage, kind)       # your number, or the lower automatic one
+        flood = storage.get_int("max_auto_floodwait")
+        if storage.get_setting(f"{p}_pacing_mode") == "manual":
+            return cls(
+                min_delay=storage.get_int(f"{p}_min_delay"),
+                max_delay=storage.get_int(f"{p}_max_delay"),
+                rest_every=storage.get_int(f"{p}_rest_every"),
+                rest_min=storage.get_int(f"{p}_rest_min"),
+                rest_max=storage.get_int(f"{p}_rest_max"),
+                daily_cap=cap,
+                max_auto_floodwait=flood,
+            )
+        return cls.from_plan(pacing.plan(cap, storage.get_int(f"{p}_window_hours")), flood)
 
 
 @dataclass

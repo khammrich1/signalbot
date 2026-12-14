@@ -89,5 +89,11 @@ def test_policy_sanitizes():
 
 
 def test_policy_from_settings(storage):
+    # v1.1.3: automatic pacing is the default (20 invites a day spread over 8 hours)
+    p = ThrottlePolicy.from_settings(storage, "invite")
+    assert p.daily_cap == 20 and p.min_delay >= 90
+    storage.set_setting("invite_pacing_mode", "manual")      # the old manual fields still work
+    storage.set_setting("invite_min_delay", 45)
+    storage.set_setting("invite_daily_cap", 30)
     p = ThrottlePolicy.from_settings(storage, "invite")
     assert p.daily_cap == 30 and p.min_delay == 45

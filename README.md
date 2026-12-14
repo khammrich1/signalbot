@@ -29,14 +29,24 @@ quiet" filter) → **Preview** → **Send**.
   is never changed), **😊 Emoji** picker, **Estimated send time** on the Send/Ask tabs, in the preview
   and as **Est. time remaining** while sending, and a **Sort by:** dropdown (recent activity, replies,
   name) whose order is also the send order. History highlights the newest row automatically.
+* **v1.1.3:** **Automatic pacing** in Settings (messages per day + send over N hours, default 40 a day
+  over 8 h, never under 90 s between messages) with a live readout; **adaptive daily limit** that
+  halves after a Telegram PEER_FLOOD (minimum 10) and climbs back about 20% a day after 3 clean days;
+  configurable **cooldown** (1 to 72 h, default 48 h) with a **Clear pause** button; plain-language
+  help explaining that Telegram, not the app, sets the limit; a **Telegram flag log** (Settings) that records every PEER_FLOOD in full (time, broadcast, counts, timing, last OK / failed recipient, pacing, raw error, cooldown, new cap) with a summary line and **Export CSV**. All send-time estimates use the automatic pacing.
 * **Preview → confirm → one Send button** (confirmation enforced in code). Live
   progress with delivered/failed lists, **pause, resume, cancel**.
 * **Opt-outs:** STOP/UNSUBSCRIBE replies opt people out automatically (live, plus
   a catch-up scan on refresh). Opted-out people are always left out and shown
   greyed out in the list and in the preview.
-* **Account protection:** 12 to 35 s random gaps, a 4 to 8 min break every 25,
-  **250/day cap** (continues next day), FloodWait honored, hard 24 h stop on
-  `PEER_FLOOD`. No account rotation, no device spoofing, no limit evasion.
+* **Account protection (v1.1.3):** **automatic pacing** is the default: you type *messages per day* and
+  *send over N hours* (1 to 16, default 8) and the app spreads the messages evenly with +/-25% random
+  jitter and a longer break every 15 to 20 messages, never closer than **90 s** apart (numbers that
+  don't fit are lowered with a warning). **Manual (advanced)** keeps the old delay/break fields.
+  After a `PEER_FLOOD` the app stops, pauses sending for a configurable cooldown (1 to 72 h, default
+  48 h, **Clear pause** button with an @SpamBot reminder) and **lowers the daily limit to about half of
+  what was delivered that day (minimum 10)**; after 3 clean days it earns it back about 20% a day, never
+  above your own setting. FloodWait honored. No account rotation, no device spoofing, no limit evasion.
 * **No duplicates:** nobody is queued twice in a broadcast, resumes never resend,
   and the same content isn't resent to someone within 7 days.
 * **Optional extras:** one-time "Ask for permission" (reply YES/STOP), a "said

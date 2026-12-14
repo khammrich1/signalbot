@@ -35,22 +35,29 @@ B_STOPPED = "stopped"                 # stopped by Telegram restriction (PEER_FL
 RESUMABLE = (B_PAUSED, B_WAITING_CAP, B_RUNNING)
 
 DEFAULT_SETTINGS = {
-    # Announcements (to open 1:1 chats): ~250 messages in about 2.5 hours, then stop for the day
-    "announce_min_delay": "12",
-    "announce_max_delay": "35",
-    "announce_rest_every": "25",
-    "announce_rest_min": "240",
-    "announce_rest_max": "480",
-    "announce_daily_cap": "250",
+    # Pacing. "auto" (default): you type messages per day + hours; the app works out the delays and breaks.
+    # "manual": the delay / break fields below are used as typed.
+    "announce_pacing_mode": "auto",
+    "invite_pacing_mode": "auto",
+    "announce_window_hours": "8",
+    "invite_window_hours": "8",
+    # Messages per day (the daily limit). Telegram flags cold chats fast, so start small.
+    "announce_daily_cap": "40",
+    "invite_daily_cap": "20",
+    # Manual (advanced) pacing
+    "announce_min_delay": "90",
+    "announce_max_delay": "180",
+    "announce_rest_every": "15",
+    "announce_rest_min": "600",
+    "announce_rest_max": "1200",
     # Optional extra: only allow announcements to people who said YES (off by default)
     "require_subscribed": "0",
     # Permission invites (to not-yet-subscribed chats): spread over days
-    "invite_min_delay": "45",
-    "invite_max_delay": "120",
+    "invite_min_delay": "120",
+    "invite_max_delay": "240",
     "invite_rest_every": "10",
     "invite_rest_min": "900",
     "invite_rest_max": "1800",
-    "invite_daily_cap": "30",
     # FloodWait: wait automatically if Telegram asks for <= this many seconds, else pause
     "max_auto_floodwait": "900",
     "dedupe_days": "7",
@@ -66,6 +73,15 @@ DEFAULT_SETTINGS = {
         "I won't message you about it again."
     ),
     "peer_flood_until": "",
+    "peer_flood_hours": "48",            # how long sending stays paused after PEER_FLOOD (1-72)
+    # Adaptive daily limit after PEER_FLOOD (see adaptive.py)
+    "adaptive_enabled": "1",
+    "adaptive_cap": "0",                 # 0 = none active
+    "adaptive_reason": "",
+    "adaptive_clean_streak": "0",
+    "adaptive_eval_day": "",
+    "adaptive_flood_day": "",
+    "settings_version": "0",
     "last_backup_at": "",
     "api_id": "",
     "phone": "",
@@ -129,6 +145,13 @@ CREATE TABLE IF NOT EXISTS broadcasts (
     status_detail TEXT DEFAULT '',
     created_at TEXT NOT NULL,
     finished_at TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS flood_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    day TEXT NOT NULL,                 -- local date, YYYY-MM-DD
+    delivered INTEGER NOT NULL DEFAULT 0,   -- messages delivered that day before Telegram flagged the account
+    new_cap INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS deliveries (
     broadcast_id INTEGER NOT NULL REFERENCES broadcasts(id) ON DELETE CASCADE,
@@ -254,6 +277,29 @@ class Storage:
             self._migrate()
             self._conn.commit()
 
+    FLOOD_EXTRA_COLUMNS = [
+        ("local_at", "TEXT DEFAULT ''"), ("broadcast_id", "INTEGER DEFAULT 0"), ("kind", "TEXT DEFAULT ''"),
+        ("run_delivered", "INTEGER"), ("run_started_at", "TEXT DEFAULT ''"), ("day_started_at", "TEXT DEFAULT ''"),
+        ("run_elapsed_s", "INTEGER"), ("day_elapsed_s", "INTEGER"),
+        ("last_ok_name", "TEXT DEFAULT ''"), ("last_ok_chat_id", "INTEGER"),
+        ("failed_name", "TEXT DEFAULT ''"), ("failed_chat_id", "INTEGER"),
+        ("pace_mode", "TEXT DEFAULT ''"), ("pace_count", "INTEGER"), ("pace_window_hours", "INTEGER"),
+        ("min_delay", "REAL"), ("max_delay", "REAL"), ("rest_every", "INTEGER"),
+        ("rest_min", "REAL"), ("rest_max", "REAL"),
+        ("effective_cap", "INTEGER"), ("error_text", "TEXT DEFAULT ''"), ("cooldown_hours", "INTEGER"),
+        ("source", "TEXT DEFAULT 'app'"),
+    ]
+
+    def _ensure_flood_columns(self) -> None:
+        have = {r[1] for r in self._conn.execute("PRAGMA table_info(flood_events)")}
+        for col, ddl in self.FLOOD_EXTRA_COLUMNS:
+            if col not in have:
+                self._conn.execute(f"ALTER TABLE flood_events ADD COLUMN {col} {ddl}")
+
+    def first_send_since(self, since_iso: str) -> str:
+        r = self._q("SELECT MIN(sent_at) m FROM deliveries WHERE status='sent' AND sent_at>=?", (since_iso,))
+        return (r[0]["m"] or "") if r else ""
+
     def _migrate(self) -> None:
         """Add columns introduced after v1.0 to existing databases."""
         cols = {r[1] for r in self._conn.execute("PRAGMA table_info(contacts)")}
@@ -266,6 +312,29 @@ class Storage:
             self._conn.execute("ALTER TABLE broadcasts ADD COLUMN confirmed_at TEXT DEFAULT ''")
             # broadcasts created by v1.0 were confirmed in its preview dialog
             self._conn.execute("UPDATE broadcasts SET confirmed_at=created_at")
+        self._ensure_flood_columns()
+        self._migrate_settings()
+
+    SETTINGS_VERSION = 3
+
+    def _migrate_settings(self) -> None:
+        """v1.1.3: automatic pacing becomes the default; old default limits (250 / 30 a day) were far
+        too high for an account Telegram keeps flagging, so they become the new defaults (40 / 20).
+        Limits the user chose themselves are kept. Manual delay fields are kept as they were."""
+        row = self._conn.execute("SELECT value FROM settings WHERE key='settings_version'").fetchone()
+        if row and int(float(row[0] or 0)) >= self.SETTINGS_VERSION:
+            return
+        for key, old, new in (("announce_daily_cap", "250", "40"), ("invite_daily_cap", "30", "20")):
+            self._conn.execute("UPDATE settings SET value=? WHERE key=? AND value=?", (new, key, old))
+        self._conn.execute("INSERT INTO settings(key,value) VALUES('settings_version',?) "
+                           "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(self.SETTINGS_VERSION),))
+        self._conn.commit()
+        try:   # a PEER_FLOOD stop from the last two weeks seeds the adaptive limit
+            from . import adaptive
+            adaptive.seed_from_history(self)
+        except Exception:   # never block start-up
+            import logging
+            logging.getLogger("tgb.storage").exception("could not seed adaptive limit from history")
 
     def close(self) -> None:
         with self._lock:
@@ -678,10 +747,23 @@ class Storage:
                              "WHERE status='running'").rowcount
 
     # ------------------------------------------------------------------ restrictions
-    def set_peer_flood_lockout(self, hours: int = 24) -> datetime:
-        until = utcnow() + timedelta(hours=hours)
+    def set_peer_flood_lockout(self, hours: Optional[int] = None, now: Optional[datetime] = None) -> datetime:
+        """Pause all sending for `hours` (default: the 'cooldown' setting, 1-72 h, 48 h unless changed)."""
+        if hours is None:
+            try:
+                hours = int(float(self.get_setting("peer_flood_hours")))
+            except ValueError:
+                hours = 48
+        hours = max(1, min(72, int(hours)))
+        until = (now or utcnow()) + timedelta(hours=hours)
         self.set_setting("peer_flood_until", iso(until))
         return until
+
+    def clear_peer_flood_lockout(self) -> bool:
+        """Lift the pause early. Returns True if there was one."""
+        had = self.peer_flood_lockout() is not None
+        self.set_setting("peer_flood_until", "")
+        return had
 
     def peer_flood_lockout(self) -> Optional[datetime]:
         until = parse_iso(self.get_setting("peer_flood_until"))

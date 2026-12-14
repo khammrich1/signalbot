@@ -26,9 +26,14 @@ quiet" filter) → **Preview** → **Send**.
 * **Opt-outs:** STOP/UNSUBSCRIBE replies opt people out automatically (live, plus
   a catch-up scan on refresh). Opted-out people are always left out and shown
   greyed out in the list and in the preview.
-* **Account protection:** 12 to 35 s random gaps, a 4 to 8 min break every 25,
-  **250/day cap** (continues next day), FloodWait honored, hard 24 h stop on
-  `PEER_FLOOD`. No account rotation, no device spoofing, no limit evasion.
+* **Account protection (v1.1.3):** **automatic pacing** is the default: you type *messages per day* and
+  *send over N hours* (1 to 16, default 8) and the app spreads the messages evenly with +/-25% random
+  jitter and a longer break every 15 to 20 messages, never closer than **90 s** apart (numbers that
+  don't fit are lowered with a warning). **Manual (advanced)** keeps the old delay/break fields.
+  After a `PEER_FLOOD` the app stops, pauses sending for a configurable cooldown (1 to 72 h, default
+  48 h, **Clear pause** button with an @SpamBot reminder) and **lowers the daily limit to about half of
+  what was delivered that day (minimum 10)**; after 3 clean days it earns it back about 20% a day, never
+  above your own setting. FloodWait honored. No account rotation, no device spoofing, no limit evasion.
 * **No duplicates:** nobody is queued twice in a broadcast, resumes never resend,
   and the same content isn't resent to someone within 7 days.
 * **Optional extras:** one-time "Ask for permission" (reply YES/STOP), a "said

@@ -67,11 +67,11 @@ risk down and avoid making it worse:
 |---|---|
 | Only people with an **existing open 1:1 dialog** with this account | No scraping, no cold outreach, no groups/channels, no bots, no deleted accounts, no Telegram service account |
 | **Preview + confirm** before anything is queued (enforced in storage and runner, not only the GUI) | No accidental blasts |
-| One message at a time, **12 to 35 s random gaps, 4 to 8 min break every 25, 250/day cap**, continues next day | Doesn't fire hundreds of messages in seconds |
+| One message at a time. **Automatic pacing** (v1.1.3): N messages over H hours, +/-25% jitter, a longer break every 15 to 20, never under 90 s apart (`pacing.py`). Daily cap continues next day | Doesn't fire hundreds of messages in seconds |
 | `{first_name}` personalization | Messages are less identical |
 | "Reply STOP to unsubscribe." footer (on by default) + automatic STOP/UNSUBSCRIBE opt-out | Gives people an alternative to "Report spam"; opted-out people are always left out and shown as left out |
 | FloodWait honored (short waits automatically, long waits pause) | Telegram's own rate limit is respected, never worked around |
-| `PEER_FLOOD` → immediate stop + 24 h lockout | Stops digging the hole deeper |
+| `PEER_FLOOD` → immediate stop, configurable lockout (1 to 72 h, default 48 h), daily limit lowered to about half of that day's deliveries (min 10), earned back slowly after 3 clean days (`adaptive.py`) | Stops digging the hole deeper and backs off further each time |
 | No duplicates per broadcast, no repeat of the same content within 7 days, resume never resends | No double messages |
 | Optional "only people who said YES" switch, optional permission ask | For the most important messages, or if the account ever gets flagged |
 | Backup my network (CSV) | The client keeps their network if the account is restricted |

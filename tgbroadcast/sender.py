@@ -159,6 +159,9 @@ class BroadcastRunner:
             return self._finish(B_PAUSED, "Sending is locked until "
                                 f"{lock.astimezone():%a %I:%M %p} because Telegram limited the account (PEER_FLOOD).")
         st.set_broadcast_status(self.bid, B_RUNNING)
+        self._run_sent = 0                      # for the flag log: what this run delivered
+        self._run_first_sent = None
+        self._last_ok = ("", None)
         pending = st.pending_deliveries(self.bid)
         self._emit("started", total=b["total"], pending=len(pending))
         unknown_streak = 0
@@ -195,13 +198,24 @@ class BroadcastRunner:
                     if not await self._sleep(e.seconds + 5, f"Telegram asked to slow down; waiting {human_duration(e.seconds)}"):
                         break
                     continue
-                except PeerFlood:
-                    until = st.set_peer_flood_lockout(24)
-                    log.error("PEER_FLOOD: stopping all sending until %s", until)
-                    self._emit("alert", text="Telegram has limited this account for sending too many messages "
-                               "(PEER_FLOOD). Sending stopped for 24 hours. Check @SpamBot in Telegram.")
-                    return self._finish(B_STOPPED, "Stopped: Telegram limited the account (PEER_FLOOD). "
-                                        "Locked for 24 hours to protect the account.")
+                except PeerFlood as pf:
+                    from . import adaptive
+                    ctx = adaptive.FloodContext(
+                        broadcast_id=self.bid, kind=self.kind, run_delivered=self._run_sent,
+                        run_started=self._run_first_sent,
+                        last_ok_name=self._last_ok[0] or "", last_ok_chat_id=self._last_ok[1],
+                        failed_name=contact.display_name, failed_chat_id=contact.tg_id,
+                        policy=self.policy, error=str(pf) or "PEER_FLOOD")
+                    # lowers the daily limit, starts the cooldown, and logs every detail
+                    info = adaptive.record_flood(st, ctx=ctx)
+                    until = st.peer_flood_lockout()
+                    log.error("PEER_FLOOD after %s delivered today: stopping all sending until %s; %s",
+                              info.delivered, until, info.message)
+                    self._emit("alert", text=f"Telegram has limited this account for sending too many messages "
+                               f"(PEER_FLOOD). {info.message} Sending stopped for {info.hours} hours. "
+                               "Check @SpamBot in Telegram.")
+                    return self._finish(B_STOPPED, f"Stopped: Telegram limited the account (PEER_FLOOD). "
+                                        f"{info.message} Locked for {info.hours} hours to protect the account.")
                 except AccountRestricted as e:
                     return self._finish(B_STOPPED, f"Stopped: account problem: {e}")
                 except RecipientError as e:
@@ -220,6 +234,9 @@ class BroadcastRunner:
                 else:
                     unknown_streak = 0
                     st.record_delivery(self.bid, cid, "sent", tg_message_id=msg_id)
+                    self._run_sent += 1
+                    self._run_first_sent = self._run_first_sent or utcnow()
+                    self._last_ok = (contact.display_name, contact.tg_id)
                     st.set_activity(cid, last_out=utcnow())
                     if self.kind == KIND_INVITE:
                         st.mark_invited(cid)

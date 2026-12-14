@@ -152,8 +152,8 @@ def test_groups(storage, people):
 
 
 def test_settings_defaults_and_override(storage):
-    assert storage.get_int("announce_daily_cap") == 250
-    assert storage.get_int("announce_min_delay") == 12 and storage.get_int("announce_max_delay") == 35
+    assert storage.get_int("announce_daily_cap") == 40
+    assert storage.get_int("announce_min_delay") == 90 and storage.get_int("announce_max_delay") == 180
     assert storage.get_bool("require_subscribed") is False
     storage.set_setting("announce_daily_cap", 20)
     assert storage.get_int("announce_daily_cap") == 20

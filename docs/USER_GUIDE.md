@@ -24,18 +24,28 @@ just like it took your channels down. Two things trigger it most:
 
 **This app can't make that risk zero.** It lowers the risk like this:
 
-1. **It goes one person at a time, with pauses.** It waits 12 to 35 seconds
-    between messages, takes a 4 to 8 minute break every 25, and stops for the day
-    after **250**. About 250 messages take **2½ hours**, and that's on purpose.
-    Leave the app open and do something else. Anything left over continues
-    **automatically the next day** while the app is open.
+1. **It goes one person at a time, spread over hours.** In **Settings** you choose
+    **Messages per day** and **Send over (hours)** (default **40 a day over 8 hours**).
+    The app works out the waits itself: about one message every 9 to 15 minutes, with
+    random variation, and a longer break every 15 to 20 messages. It never goes
+    closer than **90 seconds** between messages, whatever you type. That slow pace is
+    on purpose. Leave the app open and do something else. Anything left over
+    continues **automatically the next day** while the app is open.
 2. **It greets each person by name** (`{first_name}`) so messages aren't all
     identical.
 3. **It adds "Reply STOP to unsubscribe."** Anyone who replies **STOP** is
     removed automatically and never messaged again. That's much better than them
     tapping "Report spam".
-4. **It stops if Telegram warns us.** If Telegram says the account is sending too
-    much, the app stops everything for 24 hours. Don't try to get around this.
+4. **It stops and backs off if Telegram warns us.** If Telegram says the account is
+    sending too much (**PEER_FLOOD**), the app stops everything and pauses sending
+    (48 hours by default; you can change it in Settings). It also **lowers your daily
+    limit to about half of what went out that day** (never below 10), for example
+    "Telegram flagged the account after 40 today. Daily limit lowered to 20 to protect
+    it." After 3 clean days of sending it raises the limit again, about 20% a day, but
+    never above the number you set. Don't try to get around this.
+    **Telegram, not this app, decides how many messages your account can send.** Cold
+    chats (people who haven't written to you lately or don't have you saved) trip it
+    fastest, so keep those numbers small.
 5. **You see a preview first.** Nothing is sent until you check it and click Send.
 
 **Tips that help the most:**
@@ -243,7 +253,7 @@ People who opted out are left out automatically.
 
 | You see | What it means / what to do |
 |---|---|
-| Red banner: *"Telegram limited this account…"* | Telegram thinks you sent too much. Sending is stopped for 24 h. In Telegram, message **@SpamBot** to check. Send to fewer people, less often, next time. |
+| Red banner: *"Telegram limited this account…"* | Telegram thinks you sent too much. Sending is paused (48 h by default) and the daily limit was lowered. In Telegram, message **@SpamBot** to check. Only use **Settings → Telegram limit protection → Clear pause…** after @SpamBot says the account is fine. Send to fewer people, less often, next time. |
 | *"Telegram asked us to wait…"* | Normal slow-down. The app waits by itself, or pauses if the wait is long. Resume later from History. |
 | *"Daily limit reached… continues tomorrow"* | Working as designed. Leave the app open tomorrow. |
 | Someone isn't in the list | They have no open chat with you, they opted out, or the **Show:** filter hides them. Try **Show: Everyone in my chats** and **🔄 Refresh from Telegram**. |
@@ -253,11 +263,33 @@ People who opted out are left out automatically.
 
 ## Settings (usually leave alone)
 
-The **⚙ Settings** tab has the speed limits, the unsubscribe line, the short
-automatic replies sent when someone says YES or STOP, and an optional switch
-**"Only send announcements to people who said YES"** (off by default). Making
-the app faster than the defaults increases the risk to your account; the app
-will warn you. **Restore safe defaults** puts everything back.
+The **⚙ Settings** tab has the sending pace, the Telegram limit protection, the
+unsubscribe line, the short automatic replies sent when someone says YES or STOP,
+and an optional switch **"Only send announcements to people who said YES"** (off by
+default). **Restore safe defaults** puts everything back.
+
+* **Pacing: Automatic (recommended).** Type **Messages per day** and **Send over
+  (hours)** (1 to 16, default 8). A line under the boxes says what that means, for
+  example *"About 1 message every 9–15 min, break every 20, done in ~8 hr"*. If
+  your numbers would put messages closer than 90 seconds apart, you see a warning and
+  the number is lowered to what fits. The estimated send times on the Send and Ask
+  tabs, in the preview and in the progress window use these automatic numbers.
+* **Pacing: Manual (advanced).** The old fields (wait between messages, break every N,
+  break length). Nothing is lost if you switch back and forth.
+* **Telegram limit protection.** Shows the daily limit in force right now and why.
+  After a PEER_FLOOD it drops to about half of that day's messages (minimum 10), then
+  rises about 20% per clean day after 3 clean days, never above your own number.
+  **Use my own daily limit again** overrides it, and you can switch it off.
+  **Pause sending for this long after a flag** (1 to 72 hours, default 48) sets the
+  cooldown, and **Clear pause…** lifts it early. Check **@SpamBot** in Telegram first.
+* **Telegram flag log.** Every time Telegram flags the account, the app writes down the
+  details: date and time, which broadcast and type, how many went out in that run and
+  that day, how long after the first send, the last person who got a message and the
+  one it failed on (name and chat id), the pacing in effect, the exact Telegram error
+  text, the pause applied and the new daily limit. They are listed newest first under
+  **Telegram limit protection**, with a one-line summary above (for example *"3 flags so
+  far. Last: Dec 14 7:12 AM after 40 messages (40 today, 1 hr 52 min in)."*). **Export
+  CSV…** saves the whole log as a spreadsheet you can send to support.
 
 ![Settings](img/11_settings_tab.png)
 
