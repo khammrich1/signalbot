@@ -300,6 +300,15 @@ class Storage:
         r = self._q("SELECT MIN(sent_at) m FROM deliveries WHERE status='sent' AND sent_at>=?", (since_iso,))
         return (r[0]["m"] or "") if r else ""
 
+    def _clamp_window_settings(self) -> None:
+        """v1.1.4: keep the stored 'send over (hours)' values inside the allowed range (1 to 24)."""
+        from . import pacing
+        for key in ("announce_window_hours", "invite_window_hours"):
+            raw = self.get_setting(key)
+            fixed = pacing.clamp_window(raw)
+            if str(raw) != str(fixed):
+                self.set_setting(key, fixed)
+
     def _migrate(self) -> None:
         """Add columns introduced after v1.0 to existing databases."""
         cols = {r[1] for r in self._conn.execute("PRAGMA table_info(contacts)")}
@@ -314,6 +323,7 @@ class Storage:
             self._conn.execute("UPDATE broadcasts SET confirmed_at=created_at")
         self._ensure_flood_columns()
         self._migrate_settings()
+        self._clamp_window_settings()
 
     SETTINGS_VERSION = 3
 

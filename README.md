@@ -29,6 +29,7 @@ quiet" filter) → **Preview** → **Send**.
   is never changed), **😊 Emoji** picker, **Estimated send time** on the Send/Ask tabs, in the preview
   and as **Est. time remaining** while sending, and a **Sort by:** dropdown (recent activity, replies,
   name) whose order is also the send order. History highlights the newest row automatically.
+* **v1.1.4:** **Send over (hours)** can now be set from 1 to **24** hours (it stopped at 16 before). The default is still 8.
 * **v1.1.3:** **Automatic pacing** in Settings (messages per day + send over N hours, default 40 a day
   over 8 h, never under 90 s between messages) with a live readout; **adaptive daily limit** that
   halves after a Telegram PEER_FLOOD (minimum 10) and climbs back about 20% a day after 3 clean days;
@@ -40,7 +41,7 @@ quiet" filter) → **Preview** → **Send**.
   a catch-up scan on refresh). Opted-out people are always left out and shown
   greyed out in the list and in the preview.
 * **Account protection (v1.1.3):** **automatic pacing** is the default: you type *messages per day* and
-  *send over N hours* (1 to 16, default 8) and the app spreads the messages evenly with +/-25% random
+  *send over N hours* (1 to 24, default 8) and the app spreads the messages evenly with +/-25% random
   jitter and a longer break every 15 to 20 messages, never closer than **90 s** apart (numbers that
   don't fit are lowered with a warning). **Manual (advanced)** keeps the old delay/break fields.
   After a `PEER_FLOOD` the app stops, pauses sending for a configurable cooldown (1 to 72 h, default

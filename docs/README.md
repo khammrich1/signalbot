@@ -27,7 +27,7 @@ quiet" filter) → **Preview** → **Send**.
   a catch-up scan on refresh). Opted-out people are always left out and shown
   greyed out in the list and in the preview.
 * **Account protection (v1.1.3):** **automatic pacing** is the default: you type *messages per day* and
-  *send over N hours* (1 to 16, default 8) and the app spreads the messages evenly with +/-25% random
+  *send over N hours* (1 to 24, default 8) and the app spreads the messages evenly with +/-25% random
   jitter and a longer break every 15 to 20 messages, never closer than **90 s** apart (numbers that
   don't fit are lowered with a warning). **Manual (advanced)** keeps the old delay/break fields.
   After a `PEER_FLOOD` the app stops, pauses sending for a configurable cooldown (1 to 72 h, default

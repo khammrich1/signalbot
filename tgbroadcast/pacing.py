@@ -14,7 +14,7 @@ from dataclasses import dataclass
 MIN_GAP_SECONDS = 90            # never less than this between two messages (automatic mode)
 JITTER = 0.25                   # each gap is the average +/- 25%
 BREAK_FACTOR = 3.0              # a break is about 3 normal gaps long (also +/- 25%)
-MIN_WINDOW_HOURS, MAX_WINDOW_HOURS, DEFAULT_WINDOW_HOURS = 1, 16, 8
+MIN_WINDOW_HOURS, MAX_WINDOW_HOURS, DEFAULT_WINDOW_HOURS = 1, 24, 8   # v1.1.4: up to 24 hours (was 16)
 MIN_AVG_GAP = MIN_GAP_SECONDS / (1 - JITTER)     # 120 s: the slowest-jitter gap is then still >= 90 s
 
 

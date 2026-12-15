@@ -26,7 +26,7 @@ def test_auto_is_the_default_and_manual_fields_are_hidden(win):
         pc = w.pace[p]
         assert pc["mode"].currentData() == "auto"
         assert [pc["mode"].itemText(i) for i in range(2)] == ["Automatic (recommended)", "Manual (advanced)"]
-        assert pc["hours"].value() == 8 and pc["hours"].minimum() == 1 and pc["hours"].maximum() == 16
+        assert pc["hours"].value() == 8 and pc["hours"].minimum() == 1 and pc["hours"].maximum() == 24      # v1.1.4
         assert pc["hours"].isVisibleTo(w.tabs.widget(4)) and not pc["manual"].isVisibleTo(w.tabs.widget(4))
     assert w.pace["announce"]["count"].value() == 40 and w.pace["invite"]["count"].value() == 20
 

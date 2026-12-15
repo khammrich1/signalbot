@@ -269,7 +269,7 @@ and an optional switch **"Only send announcements to people who said YES"** (off
 default). **Restore safe defaults** puts everything back.
 
 * **Pacing: Automatic (recommended).** Type **Messages per day** and **Send over
-  (hours)** (1 to 16, default 8). A line under the boxes says what that means, for
+  (hours)** (1 to 24, default 8). A line under the boxes says what that means, for
   example *"About 1 message every 9–15 min, break every 20, done in ~8 hr"*. If
   your numbers would put messages closer than 90 seconds apart, you see a warning and
   the number is lowered to what fits. The estimated send times on the Send and Ask

@@ -67,7 +67,7 @@ def test_too_many_messages_are_clamped_with_a_warning():
 
 def test_window_and_count_are_clamped_to_allowed_ranges():
     assert pacing.plan(10, 0).window_hours == 1
-    assert pacing.plan(10, 99).window_hours == 16
+    assert pacing.plan(10, 99).window_hours == 24      # v1.1.4: the limit is 24 hours
     assert pacing.plan(10, "x").window_hours == pacing.DEFAULT_WINDOW_HOURS
     assert pacing.plan(0, 8).count == 1 and pacing.plan(-5, 8).count == 1
     assert pacing.plan(1, 8).readout().startswith("1 message")

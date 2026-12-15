@@ -1072,7 +1072,7 @@ class MainWindow(QMainWindow):
                              "messaged you recently or don't have you saved). Start low and raise it slowly.")
             f.addRow("Messages per day", count)
             hours = spin(f"{prefix}_window_hours", pacing.MIN_WINDOW_HOURS, pacing.MAX_WINDOW_HOURS, " hours")
-            hours.setToolTip("Sending is spread over this many hours (1 to 16). More hours means longer waits "
+            hours.setToolTip(f"Sending is spread over this many hours ({pacing.MIN_WINDOW_HOURS} to {pacing.MAX_WINDOW_HOURS}). More hours means longer waits "
                              "between messages, which is gentler on your account. The app has to stay open.")
             hours_lbl = QLabel("Send over (hours)")
             f.addRow(hours_lbl, hours)
