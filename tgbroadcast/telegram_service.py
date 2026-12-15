@@ -227,16 +227,20 @@ class TelegramService:
                 added += 1
             m = d.message
             if m is None:
+                self.storage.mark_reply_checked(cid)      # empty chat: they never wrote (confirmed Cold)
                 continue
             date = m.date
             changed = before is None or (before.last_msg_id or 0) != m.id
             if m.out:
                 self.storage.set_activity(cid, last_out=date, last_msg=date, last_msg_id=m.id)
-                if changed and lookups_ok:
+                known = self.storage.get_contact(cid)
+                unchecked = not (known and (known.reply_checked or known.last_in_at))
+                if (changed or unchecked) and lookups_ok:
                     try:
                         theirs = await self.client.get_messages(ent, limit=1, from_user=ent)
                         if theirs:
                             self.storage.set_activity(cid, last_in=theirs[0].date)
+                        self.storage.mark_reply_checked(cid)   # lookup ran: Hot or confirmed Cold
                         await asyncio.sleep(self.LOOKUP_PAUSE)
                     except te.FloodWaitError as e:
                         lookups_ok = False
@@ -244,7 +248,7 @@ class TelegramService:
                     except Exception as e:
                         log.warning("reply lookup failed: %s", type(e).__name__)
             else:
-                self.storage.set_activity(cid, last_in=date, last_msg=date, last_msg_id=m.id)
+                self.storage.set_activity(cid, last_in=date, last_msg=date, last_msg_id=m.id)   # marks it checked
                 if getattr(m, "message", ""):
                     res = process_reply(self.storage, cid, m.message, date)
                     if res:

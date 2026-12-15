@@ -93,6 +93,7 @@ def test_limit_protection_shows_flag_reason_and_override(win, storage, monkeypat
     w, _ = win
     storage.set_setting("announce_daily_cap", 100)
     fake_sent(storage, 40, utcnow())
+    w.pace["announce"]["count"].setValue(100)   # v1.1.5: the line follows the box on screen
     adaptive.record_flood(storage)
     w._refresh_protection()
     assert "Telegram flagged the account after 40" in w.adaptive_status.text()

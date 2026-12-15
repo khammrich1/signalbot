@@ -213,7 +213,8 @@ class ContactEditDialog(QDialog):
 # --------------------------------------------------------------------------- preview
 class PreviewDialog(QDialog):
     def __init__(self, parent, kind: str, text: str, attachment: str, att_kind: str, sample: Optional[Contact],
-                 queued: int, skipped: list[tuple[int, str]], est_text: str, names_by_id: dict[int, str]):
+                 queued: int, skipped: list[tuple[int, str]], est_text: str, names_by_id: dict[int, str],
+                 recipients: Optional[list[str]] = None, hotcold_text: str = ""):
         super().__init__(parent)
         is_ann = kind == KIND_ANNOUNCEMENT
         self.setWindowTitle("Preview: check before sending" if is_ann else "Preview: permission request")
@@ -249,6 +250,15 @@ class PreviewDialog(QDialog):
         self.estimate.setStyleSheet("QLabel#estimate { background:#eef7fd; border:1px solid #b9def3; "
                                     "padding:6px; border-radius:4px; font-weight:bold; }")
         lay.addWidget(self.estimate)
+        if recipients:
+            head_txt = "<b>Who gets it</b>" + (f" &nbsp; {html.escape(hotcold_text)}" if hotcold_text else "")
+            rl_lbl = QLabel(head_txt)
+            rl_lbl.setToolTip("Hot = they've messaged you before. Cold = they never have. "
+                              "Telegram is much stricter about messaging Cold contacts.")
+            lay.addWidget(rl_lbl)
+            self.recipients_list = QListWidget(); self.recipients_list.setMaximumHeight(110)
+            self.recipients_list.addItems(recipients)
+            lay.addWidget(self.recipients_list)
         if skipped:
             lst = QListWidget(); lst.setMaximumHeight(90)
             for cid, reason in skipped:

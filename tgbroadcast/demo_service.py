@@ -92,6 +92,7 @@ class DemoTelegramService:
                 cid,
                 last_in=(now - timedelta(days=din, hours=3)) if din is not None else None,
                 last_out=(now - timedelta(days=dout, hours=1)) if dout is not None else None)
+            self.storage.mark_reply_checked(cid)      # demo data is complete: never "Unknown"
         closed = self.storage.mark_open_dialogs(seen)
         return {"added": added, "open": len(seen), "closed": closed, "opted_out": 0, "subscribed": 0, "declined": 0}
 

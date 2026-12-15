@@ -129,6 +129,37 @@ That's it.
 
 ---
 
+### Hot and Cold people
+
+Next to **Hot / Cold:** you can choose **All**, **Hot only** or **Cold only**.
+
+* **Hot** = they've messaged you before (at least once, ever).
+* **Cold** = they never have.
+* **Unknown** = the app couldn't check yet. This happens when Telegram asked the app to slow down
+  (FloodWait) while it was looking up replies, or before the first **Refresh from Telegram** after
+  updating. Unknown people are **not** treated as Cold: they show as "Unknown", are counted separately,
+  and are left out of both "Hot only" and "Cold only". Click **🔄 Refresh from Telegram** to check them.
+
+The counts next to the choice look like *Hot 312 · Cold 879*. Each person in the list, and in the
+preview before sending, has a **Hot**, **Cold** or **Unknown** tag. The choice works together with
+**Show:**, **Sort by:** and the automatic opt-out exclusion, and messages are still sent in the
+**Sort by** order. Like the **Show:** choice, it lasts until you close the app.
+
+**Telegram is much stricter about messaging Cold contacts.** Prefer Hot people, and keep Cold sends small.
+
+### Picking several people at once
+
+In the list of people (Send and Ask tabs):
+
+* **Ctrl+click** adds or removes one person from the highlight. **Shift+click** highlights a whole range.
+  **Ctrl+A** highlights everyone shown.
+* Press **Space** to tick or untick everyone highlighted. Or **right-click** and choose **Tick selected**,
+  **Untick selected**, **Tick all visible** or **Untick all visible**.
+* Clicking the checkbox of a highlighted person applies the same tick to everyone highlighted.
+
+"Highlighted" only marks rows; the **tick** is what decides who gets the message. People who opted out stay
+greyed out and can never be ticked. The selected count and the estimated send time update as you go.
+
 ## Step 3: Follow up with people who went quiet
 
 Use this when a conversation went stale and you want to check in.
@@ -276,10 +307,10 @@ default). **Restore safe defaults** puts everything back.
   tabs, in the preview and in the progress window use these automatic numbers.
 * **Pacing: Manual (advanced).** The old fields (wait between messages, break every N,
   break length). Nothing is lost if you switch back and forth.
-* **Telegram limit protection.** Shows the daily limit in force right now and why.
+* **Telegram limit protection.** The lines under it are shown separately for **Announcements** and **Permission requests**. They change straight away when you change **Messages per day** or untick the automatic lowering, and say *Not saved yet* until you click **Save settings**. After saving, a green **Settings saved** note appears next to the button. Shows the daily limit in force right now and why.
   After a PEER_FLOOD it drops to about half of that day's messages (minimum 10), then
   rises about 20% per clean day after 3 clean days, never above your own number.
-  **Use my own daily limit again** overrides it, and you can switch it off.
+  **Use my own daily limit again** overrides it, and you can switch it off. That button also saves any changes you typed in Settings but didn't save yet, and the Send tab uses your own number straight away. Changes typed in Settings are also saved for you when you leave the Settings tab, when you click Preview, and when you close the app, so the Send tab never keeps an old number.
   **Pause sending for this long after a flag** (1 to 72 hours, default 48) sets the
   cooldown, and **Clear pause…** lifts it early. Check **@SpamBot** in Telegram first.
 * **Telegram flag log.** Every time Telegram flags the account, the app writes down the

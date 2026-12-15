@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox,
                                QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
+                               QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
                                QScrollArea, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
                                QVBoxLayout, QWidget)
 
@@ -23,6 +23,7 @@ from .. import APP_NAME, __version__
 from .. import formatting as fmt
 from ..csv_io import backup_network, export_csv, import_csv
 from ..filters import DAY_PRESETS, F_ALL, FILTERS, NEEDS_DAYS, age, apply_filter
+from .. import hotcold
 from ..paths import app_dir, attachments_dir, backups_dir, log_dir
 from ..sender import MAX_TEXT, BroadcastRunner
 from .. import adaptive, pacing
@@ -76,6 +77,43 @@ class SortItem(QTableWidgetItem):
         return self.text().lower() < other.text().lower()
 
 
+class SelectList(QListWidget):
+    """Recipient list with standard multi-selection (Ctrl+click, Shift+click, Ctrl+A).
+
+    Space ticks/unticks every highlighted row. Right-click offers tick/untick actions.
+    """
+
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Space and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+            self.owner.toggle_highlighted()
+            e.accept()
+            return
+        if e.key() == Qt.Key_A and e.modifiers() & Qt.ControlModifier:
+            self.owner.highlight_all_visible()
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
+    def _menu(self, pos):
+        it = self.itemAt(pos)
+        if it is not None and not it.isSelected() and it.flags() & Qt.ItemIsSelectable:
+            self.setCurrentItem(it)          # right-click on an unhighlighted row: act on that row
+        menu = QMenu(self)
+        menu.addAction("Tick selected", lambda: self.owner.set_highlighted(True))
+        menu.addAction("Untick selected", lambda: self.owner.set_highlighted(False))
+        menu.addSeparator()
+        menu.addAction("Tick all visible", lambda: self.owner._set_all(True))
+        menu.addAction("Untick all visible", lambda: self.owner._set_all(False))
+        menu.exec(self.viewport().mapToGlobal(pos))
+
+
 class CheckList(QWidget):
     """Searchable checkable list of contacts; remembers checks across filtering.
 
@@ -99,7 +137,8 @@ class CheckList(QWidget):
         self.none_btn = QPushButton("Clear"); self.none_btn.clicked.connect(lambda: self._set_all(False))
         top.addWidget(self.search, 1); top.addWidget(self.all_btn); top.addWidget(self.none_btn)
         lay.addLayout(top)
-        self.list = QListWidget(); self.list.itemChanged.connect(self._changed)
+        self.list = SelectList(self); self.list.itemChanged.connect(self._changed)
+        self._applying = False
         lay.addWidget(self.list, 1)
         self.count = QLabel(""); self.count.setObjectName("hint"); self.count.setWordWrap(True)
         self.empty = QLabel(empty_hint); self.empty.setWordWrap(True); self.empty.setObjectName("banner")
@@ -151,13 +190,53 @@ class CheckList(QWidget):
 
     def _changed(self, it: QListWidgetItem):
         cid = it.data(Qt.UserRole)
-        if cid is None:
+        if cid is None or self._applying:
             return
-        if it.checkState() == Qt.Checked:
-            self.selected.add(cid)
-        else:
-            self.selected.discard(cid)
+        on = it.checkState() == Qt.Checked
+        rows = [it]
+        if it.isSelected():
+            # ticking a highlighted row applies to every highlighted row
+            rows = [self.list.item(i) for i in range(self.list.count()) if self.list.item(i).isSelected()]
+        self._set_rows(rows, on)
+
+    def _set_rows(self, rows, on: bool):
+        self._applying = True
+        self.list.blockSignals(True)
+        try:
+            for r in rows:
+                cid = r.data(Qt.UserRole)
+                if cid is None or not (r.flags() & Qt.ItemIsUserCheckable):
+                    continue                      # opted out / left out: never ticked
+                r.setCheckState(Qt.Checked if on else Qt.Unchecked)
+                (self.selected.add if on else self.selected.discard)(cid)
+        finally:
+            self.list.blockSignals(False)
+            self._applying = False
         self._update_count()
+
+    def highlighted_rows(self) -> list:
+        return [self.list.item(i) for i in range(self.list.count())
+                if self.list.item(i).isSelected() and self.list.item(i).data(Qt.UserRole) is not None]
+
+    def set_highlighted(self, on: bool):
+        rows = self.highlighted_rows()
+        if not rows and self.list.currentItem() is not None:
+            rows = [self.list.currentItem()]
+        self._set_rows(rows, on)
+
+    def toggle_highlighted(self):
+        """Space: if every highlighted row is ticked, untick them all; otherwise tick them all."""
+        rows = self.highlighted_rows()
+        if not rows and self.list.currentItem() is not None:
+            rows = [self.list.currentItem()]
+        if rows:
+            self._set_rows(rows, not all(r.checkState() == Qt.Checked for r in rows))
+
+    def highlight_all_visible(self):
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            if it.flags() & Qt.ItemIsSelectable:
+                it.setSelected(True)
 
     def _set_all(self, on: bool):
         for i in range(self.list.count()):  # only the visible (searched) ones
@@ -223,7 +302,9 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._build_people_tab(), "👥 People")
         self.tabs.addTab(self._build_history_tab(), "🕘 History")
         self.tabs.addTab(self._build_settings_tab(), "⚙ Settings")
-        self.tabs.currentChanged.connect(lambda _: self.refresh_all())
+        self._saved_snapshot = self._settings_snapshot()
+        self._last_tab = self.tabs.currentIndex()
+        self.tabs.currentChanged.connect(self._tab_changed)
         root.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
 
@@ -377,6 +458,17 @@ class MainWindow(QMainWindow):
         frow.addWidget(QLabel("Show:")); frow.addWidget(self.filter_combo, 1)
         frow.addWidget(self.days_combo); frow.addWidget(self.days_lbl)
         rl.addLayout(frow)
+        hrow = QHBoxLayout()
+        self.hotcold_combo = QComboBox(); self.hotcold_combo.setObjectName("send_hotcold")
+        for key, label in hotcold.HOTCOLD_OPTIONS:
+            self.hotcold_combo.addItem(label, key)
+        self.hotcold_combo.setToolTip(hotcold.TOOLTIP)
+        self.hotcold_combo.currentIndexChanged.connect(lambda _: self._hotcold_changed())
+        self.hotcold_counts = QLabel(""); self.hotcold_counts.setObjectName("hotcold_counts")
+        self.hotcold_counts.setToolTip(hotcold.TOOLTIP)
+        hrow.addWidget(QLabel("Hot / Cold:")); hrow.addWidget(self.hotcold_combo)
+        hrow.addWidget(self.hotcold_counts, 1)
+        rl.addLayout(hrow)
         grow = QHBoxLayout()
         self.group_combo = QComboBox(); self.group_combo.activated.connect(self._load_group)
         save_g = QPushButton("Save as group"); save_g.clicked.connect(self._save_group)
@@ -457,13 +549,18 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _send_label(c) -> str:
         handle = f"  @{c.username}" if c.username else ""
-        return f"{c.display_name}{handle}    ·  last reply: {age(c.last_in_at)}  ·  last message: {age(c.last_msg_at)}"
+        return (f"{c.display_name}{handle}    ·  {hotcold.label(c)}  ·  last reply: {age(c.last_in_at)}"
+                f"  ·  last message: {age(c.last_msg_at)}")
 
     def _days(self) -> int:
         try:
             return max(1, min(3650, int(self.days_combo.currentText().strip())))
         except ValueError:
             return 30
+
+    def _hotcold_changed(self):
+        self._send_filter_key = None      # treat it like a new filter: everyone it shows starts ticked
+        self.refresh_send_list()
 
     def _filter_changed(self):
         key = self.filter_combo.currentData()
@@ -476,6 +573,8 @@ class MainWindow(QMainWindow):
         days = self._days()
         everyone = self.storage.open_chats(include_opted_out=True)
         shown = apply_filter(everyone, key, days)
+        self.hotcold_counts.setText(hotcold.counts_text(shown))
+        shown = hotcold.apply_hotcold(shown, self.hotcold_combo.currentData())
         require_yes = self.storage.get_bool("require_subscribed")
         ok, left_out = [], []
         for c in shown:
@@ -485,7 +584,7 @@ class MainWindow(QMainWindow):
                 continue
             else:
                 ok.append(c)
-        filter_key = (key, days if key in NEEDS_DAYS else None)
+        filter_key = (key, days if key in NEEDS_DAYS else None, self.hotcold_combo.currentData())
         if filter_key != self._send_filter_key:   # new filter -> everyone it shows is selected
             self._send_filter_key = filter_key
             self._send_seen = set()
@@ -566,6 +665,8 @@ class MainWindow(QMainWindow):
     def _preview_announcement(self):
         if not self._preflight():
             return
+        if not self._autosave_settings():
+            return
         text = self._final_text()
         if not self.msg.toPlainText().strip() and not self.attachment:
             info_box(self, "Empty message", "Type a message (or add a photo/file) first."); return
@@ -586,8 +687,15 @@ class MainWindow(QMainWindow):
             error_box(self, "Can't send", str(e)); return
         names = {c.id: c.display_name for c in self.storage.list_contacts()}
         sample = self.storage.get_contact(queued[0]) if queued else None
+        people = []
+        for cid in queued:
+            c = self.storage.get_contact(cid)
+            if c is not None:
+                people.append(f"{c.display_name}    ·  {hotcold.label(c)}")
         dlg = PreviewDialog(self, kind, text, attachment, att_kind, sample, len(queued), skipped,
-                            self._estimate(kind, len(queued), "queued"), names)
+                            self._estimate(kind, len(queued), "queued"), names, recipients=people,
+                            hotcold_text=hotcold.counts_text(
+                                [c for c in (self.storage.get_contact(i) for i in queued) if c is not None]))
         if not dlg.exec():
             return
         stored_att = ""
@@ -710,6 +818,17 @@ class MainWindow(QMainWindow):
         self.ask_sort.currentIndexChanged.connect(
             lambda _: (self.ask_list.set_sort(self.ask_sort.currentData()), None)[1])
         rl.addLayout(srow)
+        hrow = QHBoxLayout()
+        self.ask_hotcold_combo = QComboBox(); self.ask_hotcold_combo.setObjectName("ask_hotcold")
+        for key, label in hotcold.HOTCOLD_OPTIONS:
+            self.ask_hotcold_combo.addItem(label, key)
+        self.ask_hotcold_combo.setToolTip(hotcold.TOOLTIP)
+        self.ask_hotcold_combo.currentIndexChanged.connect(lambda _: self.refresh_ask_list())
+        self.ask_hotcold_counts = QLabel(""); self.ask_hotcold_counts.setToolTip(hotcold.TOOLTIP)
+        hrow.addWidget(QLabel("Hot / Cold:")); hrow.addWidget(self.ask_hotcold_combo)
+        hrow.addWidget(self.ask_hotcold_counts, 1)
+        rl.addLayout(hrow)
+        self.ask_list.label_fn = self._ask_label
         rl.addWidget(self.ask_list, 1)
         split.addWidget(right)
         split.setSizes([500, 500])
@@ -725,8 +844,14 @@ class MainWindow(QMainWindow):
         lay.addLayout(bottom)
         return w
 
+    def _ask_label(self, c) -> str:
+        handle = f"  @{c.username}" if c.username else ""
+        return f"{c.display_name}{handle}    ·  {hotcold.label(c)}"
+
     def refresh_ask_list(self):
-        self.ask_list.set_contacts(self.storage.invite_candidates())
+        cands = self.storage.invite_candidates()
+        self.ask_hotcold_counts.setText(hotcold.counts_text(cands))
+        self.ask_list.set_contacts(hotcold.apply_hotcold(cands, self.ask_hotcold_combo.currentData()))
         contacts = self.storage.list_contacts()
         asked = [c for c in contacts if c.invited_at]
         yes = [c for c in asked if c.status == STATUS_SUBSCRIBED and c.consent_method == "reply-yes"]
@@ -736,6 +861,8 @@ class MainWindow(QMainWindow):
 
     def _preview_invites(self):
         if not self._preflight():
+            return
+        if not self._autosave_settings():
             return
         text = self.invite_text.stored_text().strip()
         up = fmt.plain_text(text).upper()
@@ -1093,6 +1220,7 @@ class MainWindow(QMainWindow):
                                      warn=warn_lbl, manual=manual)
             mode.currentIndexChanged.connect(lambda _=0, pf=prefix: self._update_pacing_readout(pf))
             count.valueChanged.connect(lambda _=0, pf=prefix: self._update_pacing_readout(pf))
+            count.valueChanged.connect(lambda _=0: self._update_limit_status())
             hours.valueChanged.connect(lambda _=0, pf=prefix: self._update_pacing_readout(pf))
             self._update_pacing_readout(prefix)
 
@@ -1112,6 +1240,7 @@ class MainWindow(QMainWindow):
                                      "day (never below 10). After 3 clean days in a row it grows about 20% per clean "
                                      "day, never above the number you typed above.")
         pl.addWidget(self.adaptive_chk)
+        self.adaptive_chk.toggled.connect(lambda _=False: self._update_limit_status())
         self.adaptive_status = QLabel(""); self.adaptive_status.setWordWrap(True)
         pl.addWidget(self.adaptive_status)
         arow = QHBoxLayout()
@@ -1176,7 +1305,9 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         save = QPushButton("Save settings"); save.setObjectName("primary"); save.clicked.connect(self._save_settings)
         reset = QPushButton("Restore safe defaults"); reset.clicked.connect(self._reset_settings)
-        row.addWidget(save); row.addWidget(reset); row.addStretch(1)
+        self.settings_saved_lbl = QLabel(""); self.settings_saved_lbl.setObjectName("settings_saved")
+        self.settings_saved_lbl.setStyleSheet("QLabel#settings_saved { font-weight: bold; color: #1a7f37; }")
+        row.addWidget(save); row.addWidget(reset); row.addWidget(self.settings_saved_lbl); row.addStretch(1)
         lay.addLayout(row)
         g = QGroupBox("Account && files"); h = QHBoxLayout(g)
         for label, fn in [("Log in again", self._login), ("Log out of Telegram", self._logout),
@@ -1208,10 +1339,41 @@ class MainWindow(QMainWindow):
         warn = pacing.plan(typed, hrs).warning
         w["warn"].setText("⚠ " + warn if warn else ""); w["warn"].setVisible(bool(warn))
 
+    def _pending_protection(self):
+        """Messages-per-day and the automatic-lowering switch as they are on screen right now."""
+        caps = {p: self.pace[p]["count"].value() for p in ("announce", "invite") if p in getattr(self, "pace", {})}
+        return caps, self.adaptive_chk.isChecked()
+
+    def _protection_unsaved(self) -> bool:
+        caps, on = self._pending_protection()
+        if on != adaptive.enabled(self.storage):
+            return True
+        return any(v != self.storage.get_int(f"{p}_daily_cap") for p, v in caps.items())
+
+    def _update_limit_status(self):
+        if not hasattr(self, "adaptive_status") or not hasattr(self, "adaptive_chk"):
+            return
+        caps, on = self._pending_protection()
+        txt = adaptive.status_lines(self.storage, caps, on)
+        if self._protection_unsaved():
+            txt += "<br><i>Not saved yet: these are the numbers in the boxes. Click Save settings to apply them.</i>"
+        self.adaptive_status.setText(txt)
+        if hasattr(self, "settings_saved_lbl") and self._settings_dirty():
+            self.settings_saved_lbl.setText("")
+
+    def _settings_snapshot(self):
+        vals = tuple(sorted((k, s.value()) for k, (s, scale) in self.spins.items()))
+        modes = tuple((p, w["mode"].currentData()) for p, w in sorted(getattr(self, "pace", {}).items()))
+        return (vals, modes, self.adaptive_chk.isChecked(), self.footer_edit.text(), self.req_yes.isChecked())
+
+    def _settings_dirty(self) -> bool:
+        saved = getattr(self, "_saved_snapshot", None)
+        return saved is not None and saved != self._settings_snapshot()
+
     def _refresh_protection(self):
         if not hasattr(self, "adaptive_status"):
             return
-        self.adaptive_status.setText(adaptive.status_text(self.storage))
+        self._update_limit_status()
         lock = self.storage.peer_flood_lockout()
         if lock:
             self.pause_lbl.setText(f"⛔ Sending is paused until {lock.astimezone():%a %b %d, %I:%M %p}.")
@@ -1268,8 +1430,14 @@ class MainWindow(QMainWindow):
     def _adaptive_reset(self):
         if ask(self, "Use my own limit", "Stop using the automatic lower limit and go back to the daily numbers "
                "typed in Settings? If Telegram flagged the account recently, that can bring the flag back."):
+            if self._settings_dirty() and not self._save_settings():
+                return                                   # the edits could not be saved (see the message shown)
             adaptive.reset(self.storage)
-            self._refresh_protection(); self._update_estimates()
+            self.storage.set_setting("adaptive_user_cleared", 1)   # an explicit clear: never re-seed over it
+            self._saved_snapshot = self._settings_snapshot()
+            self.refresh_all()
+            self._update_estimates()
+            self.statusBar().showMessage("Using your own daily limit again.", 6000)
 
     def _clear_pause(self):
         if not self.storage.peer_flood_lockout():
@@ -1281,15 +1449,31 @@ class MainWindow(QMainWindow):
             log.info("peer flood pause cleared by user")
             self.refresh_header(); self._refresh_protection(); self._update_estimates()
 
-    def _save_settings(self):
+    def _tab_changed(self, idx: int):
+        prev = getattr(self, "_last_tab", idx)
+        self._last_tab = idx
+        if prev == self.tabs.count() - 1 and idx != prev:
+            self._autosave_settings()          # leaving Settings: keep what was typed
+        self.refresh_all()
+
+    def _autosave_settings(self) -> bool:
+        """Save Settings edits that were not saved with the button. True if nothing is left unsaved."""
+        if not hasattr(self, "settings_saved_lbl") or not self._settings_dirty():
+            return True
+        ok = self._save_settings()
+        if ok:
+            self.statusBar().showMessage("Your changed settings were saved.", 6000)
+        return bool(ok)
+
+    def _save_settings(self) -> bool:
         vals = {k: s.value() * scale for k, (s, scale) in self.spins.items()}
         modes = {p: self.pace[p]["mode"].currentData() for p in ("announce", "invite")}
         for p in ("announce", "invite"):
             if modes[p] == "manual":
                 if vals[f"{p}_max_delay"] < vals[f"{p}_min_delay"]:
-                    error_box(self, "Check delays", "'At most' must be bigger than 'at least'."); return
+                    error_box(self, "Check delays", "'At most' must be bigger than 'at least'."); return False
                 if vals[f"{p}_rest_max"] < vals[f"{p}_rest_min"]:
-                    error_box(self, "Check breaks", "Break 'at most' must be bigger than 'at least'."); return
+                    error_box(self, "Check breaks", "Break 'at most' must be bigger than 'at least'."); return False
         # automatic mode: never keep numbers that would go under the 90-second safety floor
         for p in ("announce", "invite"):
             if modes[p] == "auto":
@@ -1304,9 +1488,9 @@ class MainWindow(QMainWindow):
         if risky and not ask(self, "Faster than recommended",
                              "These settings are faster than the safe defaults, which raises the chance Telegram "
                              "restricts your account. Save anyway?"):
-            return
+            return False
         if not self.footer_edit.text().strip():
-            error_box(self, "Unsubscribe line", "The unsubscribe line can't be empty."); return
+            error_box(self, "Unsubscribe line", "The unsubscribe line can't be empty."); return False
         for k, v in vals.items():
             self.storage.set_setting(k, v)
         for p, m in modes.items():
@@ -1325,6 +1509,10 @@ class MainWindow(QMainWindow):
         self._refresh_protection()
         self._update_estimates()
         self.statusBar().showMessage("Settings saved.", 5000)
+        self._saved_snapshot = self._settings_snapshot()
+        self.settings_saved_lbl.setText(f"✔ Settings saved at {datetime.now():%I:%M %p}".replace(" 0", " "))
+        self._update_limit_status()
+        return True
 
     def _reset_settings(self):
         for k, (s, scale) in self.spins.items():
@@ -1335,6 +1523,7 @@ class MainWindow(QMainWindow):
         self.adaptive_chk.setChecked(True)
         self.req_yes.setChecked(False)
         self.statusBar().showMessage("Safe defaults restored. Click Save settings to keep them.", 8000)
+        self._update_limit_status()
 
     def _logout(self):
         if self.active:
@@ -1361,6 +1550,8 @@ class MainWindow(QMainWindow):
                 e.ignore(); return
             self.active["runner"].pause()
             self.storage.set_broadcast_status(self.active["bid"], B_PAUSED, "App was closed while sending")
+        if hasattr(self, "settings_saved_lbl") and self._settings_dirty():
+            self._save_settings()          # keep Settings edits typed but not saved
         try:
             self.service.submit(self.service.disconnect()).result(timeout=5)
         except Exception:

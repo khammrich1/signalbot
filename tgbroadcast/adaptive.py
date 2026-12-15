@@ -339,11 +339,19 @@ def reset(storage: Storage) -> None:
         storage.set_setting(k, v)
 
 
-def status_text(storage: Storage, kind: str = "announcement") -> str:
-    """Plain-words line for Settings: the limit in force now, and why."""
-    user = user_cap(storage, kind)
+SECTION_NAMES = {"announcement": "Announcements", "invite": "Permission requests"}
+
+
+def status_text(storage: Storage, kind: str = "announcement", user: Optional[int] = None,
+                on: Optional[bool] = None) -> str:
+    """Plain-words line for Settings: the limit in force now, and why.
+
+    user and on let the Settings screen pass the values currently typed/ticked (not saved yet).
+    """
+    user = user_cap(storage, kind) if user is None else max(1, int(user))
+    on = enabled(storage) if on is None else bool(on)
     a = adaptive_limit(storage)
-    if not enabled(storage):
+    if not on:
         return f"Automatic lowering is off. Your daily limit is {user}."
     if a > 0:
         streak = storage.get_int("adaptive_clean_streak")
@@ -359,12 +367,24 @@ def status_text(storage: Storage, kind: str = "announcement") -> str:
     return f"Limit in force now: {user} a day (your setting). Telegram has not flagged the account."
 
 
+def status_lines(storage: Storage, caps: Optional[dict] = None, on: Optional[bool] = None) -> str:
+    """One line per section (Announcements, Permission requests), labelled, for the Settings screen.
+    caps maps 'announce'/'invite' to the Messages-per-day value currently in the box."""
+    lines = []
+    for prefix, kind in (("announce", "announcement"), ("invite", KIND_INVITE)):
+        u = None if not caps or prefix not in caps else caps[prefix]
+        lines.append(f"<b>{SECTION_NAMES[kind]}:</b> {status_text(storage, kind, u, on)}")
+    return "<br>".join(lines)
+
+
 # ------------------------------------------------------------------ one-time seeding from old history
 def seed_from_history(storage: Storage, now: Optional[datetime] = None, max_age_days: int = 14) -> bool:
     """Older versions kept no flood count. If a PEER_FLOOD stop is in History from the last two weeks,
     use the messages delivered that day to set a starting limit. Returns True if it seeded."""
     if storage._q("SELECT 1 FROM flood_events LIMIT 1"):
         return False
+    if storage.get_bool("adaptive_user_cleared"):
+        return False          # the user pressed "Use my own daily limit again": never re-apply a seeded limit
     rows = storage._q("""SELECT finished_at, created_at FROM broadcasts
                          WHERE status='stopped' AND status_detail LIKE '%PEER_FLOOD%'
                          ORDER BY id DESC LIMIT 1""")

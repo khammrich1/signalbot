@@ -76,6 +76,7 @@ DEFAULT_SETTINGS = {
     "peer_flood_hours": "48",            # how long sending stays paused after PEER_FLOOD (1-72)
     # Adaptive daily limit after PEER_FLOOD (see adaptive.py)
     "adaptive_enabled": "1",
+    "adaptive_user_cleared": "0",
     "adaptive_cap": "0",                 # 0 = none active
     "adaptive_reason": "",
     "adaptive_clean_streak": "0",
@@ -248,6 +249,7 @@ class Contact:
     last_msg_id: int
     created_at: str
     updated_at: str
+    reply_checked: int = 0      # v1.1.5: 1 = we confirmed whether they ever wrote to us
 
     @property
     def display_name(self) -> str:
@@ -309,6 +311,22 @@ class Storage:
             if str(raw) != str(fixed):
                 self.set_setting(key, fixed)
 
+    def _ensure_reply_checked(self) -> None:
+        """v1.1.5: remember whether we ever confirmed if a person has written to us (Hot/Cold)."""
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(contacts)")}
+        if "reply_checked" not in cols:
+            self._conn.execute("ALTER TABLE contacts ADD COLUMN reply_checked INTEGER NOT NULL DEFAULT 0")
+            # someone who wrote to us is confirmed Hot; an empty chat (no message either way) is confirmed Cold.
+            # Everyone else whose last message is ours stays unconfirmed until the next refresh checks it.
+            self._conn.execute("""UPDATE contacts SET reply_checked=1
+                                  WHERE COALESCE(last_in_at,'')<>''
+                                     OR (COALESCE(last_out_at,'')='' AND COALESCE(last_msg_at,'')='')""")
+            self._conn.commit()
+
+    def mark_reply_checked(self, contact_id: int) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE contacts SET reply_checked=1 WHERE id=? AND reply_checked=0", (contact_id,))
+
     def _migrate(self) -> None:
         """Add columns introduced after v1.0 to existing databases."""
         cols = {r[1] for r in self._conn.execute("PRAGMA table_info(contacts)")}
@@ -322,6 +340,7 @@ class Storage:
             # broadcasts created by v1.0 were confirmed in its preview dialog
             self._conn.execute("UPDATE broadcasts SET confirmed_at=created_at")
         self._ensure_flood_columns()
+        self._ensure_reply_checked()
         self._migrate_settings()
         self._clamp_window_settings()
 
@@ -391,6 +410,7 @@ class Storage:
         for k in ("last_in_at", "last_out_at", "last_msg_at"):
             d[k] = d.get(k) or ""
         d["last_msg_id"] = d.get("last_msg_id") or 0
+        d["reply_checked"] = int(d.get("reply_checked") or 0)
         return Contact(**d)
 
     def get_contact(self, contact_id: int) -> Optional[Contact]:
@@ -455,6 +475,8 @@ class Storage:
             upd["last_msg_at"] = iso(newest)
         if last_msg_id is not None:
             upd["last_msg_id"] = int(last_msg_id)
+        if last_in is not None:
+            upd["reply_checked"] = 1      # they wrote to us: confirmed Hot
         if not upd:
             return
         with self.tx() as conn:
