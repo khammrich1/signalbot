@@ -135,6 +135,7 @@ class CheckList(QWidget):
         self.search.textChanged.connect(self._fill)
         self.all_btn = QPushButton("Select all"); self.all_btn.clicked.connect(lambda: self._set_all(True))
         self.none_btn = QPushButton("Clear"); self.none_btn.clicked.connect(lambda: self._set_all(False))
+        self.none_btn.setToolTip("Unticks everyone in this list (also people hidden by the search box).")
         top.addWidget(self.search, 1); top.addWidget(self.all_btn); top.addWidget(self.none_btn)
         lay.addLayout(top)
         self.list = SelectList(self); self.list.itemChanged.connect(self._changed)
@@ -239,6 +240,11 @@ class CheckList(QWidget):
                 it.setSelected(True)
 
     def _set_all(self, on: bool):
+        if not on and self.search.text():
+            # v1.1.6: "Clear" unticks everyone, even people hidden by the search box
+            self.selected.clear()
+            self.search.clear()          # shows the full list again, all unticked
+            return
         for i in range(self.list.count()):  # only the visible (searched) ones
             cid = self.list.item(i).data(Qt.UserRole)
             if cid is None:
@@ -725,6 +731,7 @@ class MainWindow(QMainWindow):
             self.bridge.call.emit(lambda: self._on_event(holder, ev))
 
         runner = BroadcastRunner(self.storage, self.service, bid, policy=policy, on_event=on_event)
+        warm = getattr(self.service, "warm_entity_cache", None)
         title = ("Sending announcement" if b["kind"] == KIND_ANNOUNCEMENT else "Asking for permission") + f" (#{bid})"
         win = ProgressWindow(self, title, b["total"], runner, storage=self.storage, policy=policy, kind=b["kind"])
         win.sent, win.failed = b["sent"], b["failed"]
@@ -733,7 +740,14 @@ class MainWindow(QMainWindow):
         self.active = holder
         if show:
             win.show()
-        fut = self.service.submit(runner.run())
+        async def run_after_warmup():
+            if warm is not None and not self.demo:
+                try:
+                    await warm()      # load chats so every recipient can be identified (access_hash)
+                except Exception:
+                    log.exception("loading chats before sending failed")
+            return await runner.run()
+        fut = self.service.submit(run_after_warmup())
 
         def done(f):
             def finish():
@@ -1092,7 +1106,8 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.hist, 1)
         row = QHBoxLayout()
         for label, fn in [("Details…", self._hist_details), ("▶ Resume", self._hist_resume),
-                          ("Show progress", self._hist_progress), ("Send again (copy text)", self._hist_reuse)]:
+                          ("Show progress", self._hist_progress), ("Send again (copy text)", self._hist_reuse),
+                          ("Retry 'not delivered' (unreachable)", self._hist_retry_unreachable)]:
             b = QPushButton(label); b.clicked.connect(fn); row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
@@ -1138,6 +1153,22 @@ class MainWindow(QMainWindow):
             info_box(self, "Nothing to resume", "Everyone in this broadcast has already been handled."); return
         if self._preflight() and ask(self, "Resume", f"Continue sending to the {b['pending']} people who haven't "
                                      "received it yet? Nobody gets it twice."):
+            self._run(bid, show=True)
+
+    def _hist_retry_unreachable(self):
+        bid = self._hist_selected()
+        if not bid:
+            return
+        n = self.storage.count_unreachable(bid)
+        if not n:
+            info_box(self, "Nothing to retry", "This broadcast has no people who failed with "
+                     "'Can't reach this person (ValueError)'."); return
+        if self._preflight() and ask(self, "Retry not delivered",
+                                     f"Try again for the {n} people who were 'not delivered' because the app "
+                                     "couldn't identify their chat? People who already got the message are not "
+                                     "messaged again."):
+            self.storage.requeue_unreachable(bid)
+            self.storage.set_broadcast_status(bid, B_PAUSED, "Retrying people who couldn't be reached")
             self._run(bid, show=True)
 
     def _hist_progress(self):
@@ -1379,7 +1410,7 @@ class MainWindow(QMainWindow):
             self.pause_lbl.setText(f"⛔ Sending is paused until {lock.astimezone():%a %b %d, %I:%M %p}.")
         else:
             self.pause_lbl.setText("Sending is not paused.")
-        self.clear_pause_btn.setEnabled(bool(lock))
+        self.clear_pause_btn.setEnabled(True)   # v1.1.6: always clickable; says so when there is no pause
         self._refresh_flood_log()
         for pf in getattr(self, "pace", {}):
             self._update_pacing_readout(pf)

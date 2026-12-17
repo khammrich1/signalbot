@@ -61,7 +61,11 @@ def _map_error(e: Exception) -> Exception:
         return RecipientError("Their privacy settings don't allow messages")
     if isinstance(e, te.InputUserDeactivatedError):
         return RecipientError("Their Telegram account was deleted")
-    if isinstance(e, (te.PeerIdInvalidError, te.ChatWriteForbiddenError, ValueError)):
+    if isinstance(e, ValueError):
+        return RecipientError("Can't reach this person (ValueError): Telegram couldn't identify this chat "
+                              "on this computer. Click Refresh from Telegram, then retry the not-delivered people "
+                              "from History.")
+    if isinstance(e, (te.PeerIdInvalidError, te.ChatWriteForbiddenError)):
         return RecipientError(f"Can't reach this person ({type(e).__name__})")
     return e
 
@@ -225,6 +229,7 @@ class TelegramService:
                                                        ent.username or "", ent.phone or "")
             if before is None:
                 added += 1
+            self.storage.set_access_hash(cid, getattr(ent, "access_hash", None))
             m = d.message
             if m is None:
                 self.storage.mark_reply_checked(cid)      # empty chat: they never wrote (confirmed Cold)
@@ -309,7 +314,33 @@ class TelegramService:
             log.exception("error handling incoming message")
 
     # ------------------------------------------------------------------ sending (MessagingClient)
+    async def warm_entity_cache(self) -> int:
+        """Before a send run: load the dialog list so Telethon knows every open chat, and remember
+        each person's access_hash in our database. Returns how many chats were seen."""
+        n = 0
+        if self.client is None:
+            return 0
+        try:
+            async for d in self.client.iter_dialogs():
+                ent = d.entity
+                n += 1
+                tg_id = getattr(ent, "id", None)
+                h = getattr(ent, "access_hash", None)
+                if tg_id is None or h is None:
+                    continue
+                c = self.storage.find_contact(tg_id=tg_id)
+                if c is not None:
+                    self.storage.set_access_hash(c.id, h)
+        except Exception as e:
+            log.warning("could not load chats before sending: %s", type(e).__name__)
+        return n
+
     async def _resolve(self, contact: Contact):
+        from telethon import types
+        # 1) the access_hash saved from the dialog list: works even when Telethon's cache is empty
+        h = self.storage.get_access_hash(contact.id) if contact.id else None
+        if contact.tg_id and h:
+            return types.InputPeerUser(int(contact.tg_id), int(h))
         last_err: Exception = ValueError("no identifier")
         for ident in (contact.tg_id, contact.username, contact.phone):
             if not ident:
@@ -320,14 +351,43 @@ class TelegramService:
                 last_err = e
         raise last_err
 
+    async def _resolve_again(self, contact: Contact):
+        """After a ValueError: reload the dialogs once, then try the saved hash, id, username, phone."""
+        await self.warm_entity_cache()
+        fresh = self.storage.get_contact(contact.id) or contact
+        return await self._resolve(fresh)
+
     async def send(self, contact: Contact, text: str, attachment_path: str = "",
                    attachment_kind: str = "") -> Optional[int]:
+        try:
+            return await self._send_once(contact, text, attachment_path, attachment_kind)
+        except ValueError:
+            # e.g. a saved access_hash went stale: reload the chats once and try again
+            await self.warm_entity_cache()
+            fresh = self.storage.get_contact(contact.id) or contact
+            try:
+                return await self._send_once(fresh, text, attachment_path, attachment_kind, retry=False)
+            except ValueError as e:
+                raise _map_error(e) from e
+        except Exception as e:
+            mapped = _map_error(e)
+            if mapped is e:
+                raise
+            raise mapped from e
+
+    async def _send_once(self, contact: Contact, text: str, attachment_path: str = "",
+                         attachment_kind: str = "", retry: bool = True) -> Optional[int]:
         # Formatted messages carry a marker; turn them into plain text + Telegram formatting entities.
         # Unformatted messages are sent exactly as typed, as before (parse_mode stays None).
         text, entities = _formatting_entities(text)
         fmt_kw = {"formatting_entities": entities} if entities else {}
         try:
-            peer = await self._resolve(contact)
+            try:
+                peer = await self._resolve(contact)
+            except ValueError:
+                if not retry:
+                    raise
+                peer = await self._resolve_again(contact)
             if attachment_path:
                 kwargs = {}
                 if attachment_kind == "video":
@@ -344,7 +404,7 @@ class TelegramService:
             else:
                 m = await self.client.send_message(peer, text, link_preview=True, **fmt_kw)
             return getattr(m, "id", None)
-        except (FloodWait, PeerFlood, AccountRestricted, RecipientError):
+        except (FloodWait, PeerFlood, AccountRestricted, RecipientError, ValueError):
             raise
         except Exception as e:
             mapped = _map_error(e)

@@ -250,6 +250,7 @@ class Contact:
     created_at: str
     updated_at: str
     reply_checked: int = 0      # v1.1.5: 1 = we confirmed whether they ever wrote to us
+    access_hash: Optional[int] = None   # v1.1.6: Telegram access_hash, so people can be reached after a restart
 
     @property
     def display_name(self) -> str:
@@ -327,6 +328,36 @@ class Storage:
         with self.tx() as c:
             c.execute("UPDATE contacts SET reply_checked=1 WHERE id=? AND reply_checked=0", (contact_id,))
 
+    def _ensure_access_hash(self) -> None:
+        """v1.1.6: remember each person's Telegram access_hash so a send never depends on Telethon's
+        in-memory entity cache (StringSession does not keep it between app starts)."""
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(contacts)")}
+        if "access_hash" not in cols:
+            self._conn.execute("ALTER TABLE contacts ADD COLUMN access_hash INTEGER")
+            self._conn.commit()
+
+    def set_access_hash(self, contact_id: int, access_hash) -> None:
+        if access_hash is None:
+            return
+        with self.tx() as c:
+            c.execute("UPDATE contacts SET access_hash=? WHERE id=?", (int(access_hash), contact_id))
+
+    def get_access_hash(self, contact_id: int):
+        rows = self._q("SELECT access_hash FROM contacts WHERE id=?", (contact_id,))
+        return rows[0]["access_hash"] if rows else None
+
+    def requeue_unreachable(self, bid: int) -> int:
+        """Put people who failed with 'Can't reach this person (ValueError)' back to pending.
+        Delivered people are never touched. Returns how many were requeued."""
+        with self.tx() as c:
+            return c.execute("""UPDATE deliveries SET status='pending', error=''
+                                WHERE broadcast_id=? AND status='failed' AND error LIKE '%(ValueError)%'""",
+                             (bid,)).rowcount
+
+    def count_unreachable(self, bid: int) -> int:
+        return self._q("""SELECT COUNT(*) n FROM deliveries WHERE broadcast_id=? AND status='failed'
+                          AND error LIKE '%(ValueError)%'""", (bid,))[0]["n"]
+
     def _migrate(self) -> None:
         """Add columns introduced after v1.0 to existing databases."""
         cols = {r[1] for r in self._conn.execute("PRAGMA table_info(contacts)")}
@@ -341,6 +372,7 @@ class Storage:
             self._conn.execute("UPDATE broadcasts SET confirmed_at=created_at")
         self._ensure_flood_columns()
         self._ensure_reply_checked()
+        self._ensure_access_hash()
         self._migrate_settings()
         self._clamp_window_settings()
 
@@ -411,6 +443,7 @@ class Storage:
             d[k] = d.get(k) or ""
         d["last_msg_id"] = d.get("last_msg_id") or 0
         d["reply_checked"] = int(d.get("reply_checked") or 0)
+        d["access_hash"] = d.get("access_hash")
         return Contact(**d)
 
     def get_contact(self, contact_id: int) -> Optional[Contact]:

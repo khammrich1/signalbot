@@ -270,6 +270,12 @@ The **🕘 History** tab lists everything you've sent: when, what, and how many
 got it. The newest row is highlighted automatically. Double-click a line to see each person's result. **Send again (copy
 text)** puts an old message back in the editor.
 
+**Retry 'not delivered' (unreachable)** (new in v1.1.6) tries again for the people in that
+broadcast who were *not delivered* with "Can't reach this person (ValueError)". Select the
+broadcast in History, click that button and confirm. Only those people are tried again; people
+who already got the message are never sent it twice. Before sending, you can also click
+**🔄 Refresh from Telegram** on the People tab.
+
 ![History tab](img/10_history_tab.png)
 
 ## Saved groups
@@ -290,6 +296,7 @@ People who opted out are left out automatically.
 | Someone isn't in the list | They have no open chat with you, they opted out, or the **Show:** filter hides them. Try **Show: Everyone in my chats** and **🔄 Refresh from Telegram**. |
 | *"Can't connect"* | Check your internet, then **Settings → Log in again**. |
 | Login code doesn't arrive | Look in the Telegram app (not SMS) for a message from "Telegram". Wait a few minutes before trying again. |
+| "Can't reach this person (ValueError)" | The app couldn't identify that chat on this computer. Click **🔄 Refresh from Telegram**, then in **History** select the broadcast and click **Retry 'not delivered' (unreachable)**. |
 | Anything else | **Help → Open log folder** and send the newest `app.log` to Owner IT. (It never contains your codes or passwords.) |
 
 ## Settings (usually leave alone)

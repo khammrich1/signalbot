@@ -109,7 +109,7 @@ def test_cooldown_setting_and_clear_pause_button_with_confirm(win, storage, monk
     from tgbroadcast.gui import main_window as mw
     w, _ = win
     assert w.cooldown_spin.value() == 48 and (w.cooldown_spin.minimum(), w.cooldown_spin.maximum()) == (1, 72)
-    assert not w.clear_pause_btn.isEnabled()
+    assert w.clear_pause_btn.isEnabled()   # v1.1.6: always clickable; tells the user when there is no pause
     w.cooldown_spin.setValue(12)
     w._save_settings()
     assert storage.get_int("peer_flood_hours") == 12
@@ -123,7 +123,7 @@ def test_cooldown_setting_and_clear_pause_button_with_confirm(win, storage, monk
     assert storage.peer_flood_lockout() is not None                 # declined: still paused
     monkeypatch.setattr(mw, "ask", lambda parent, title, text: (asked.append(text), True)[1])
     w.clear_pause_btn.click()
-    assert storage.peer_flood_lockout() is None and not w.clear_pause_btn.isEnabled()
+    assert storage.peer_flood_lockout() is None and w.clear_pause_btn.isEnabled()
     assert not w.lock_banner.isVisibleTo(w)
 
 

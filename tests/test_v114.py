@@ -79,4 +79,4 @@ def test_stored_window_is_clamped_when_settings_load(tmp_path):
 
 def test_version_is_1_1_4():
     from tgbroadcast import __version__
-    assert __version__ == "1.1.5"
+    assert __version__ == "1.1.6"
